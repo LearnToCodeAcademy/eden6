@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "149880092103",
+    "project_id": "eden-novel",
+    "storage_bucket": "eden-novel.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:149880092103:android:2fd2b18a06fddf4e1355e2",
+        "android_client_info": {
+          "package_name": "com.company.eden"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "149880092103-04t4dgvpnpoftblgv5nea8eu3ik4bqlq.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBaSgC6cfjpH-_6p2OqwiVPH2zHUXVoLag"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "149880092103-04t4dgvpnpoftblgv5nea8eu3ik4bqlq.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,1677 @@
+# REPLIT AGENT TASK: Implement the Living Entity System (LES)
+
+## MISSION
+
+Every character in Eden Novel — NPC, monster, protagonist, and even background figures — must feel like a real person with a real mind. They must remember things independently, form opinions, experience emotions that shift based on events, make autonomous decisions, and have the genuine ability to REJECT or ACCEPT the MC based on who they are and what the MC has done. This is the Living Entity System (LES).
+
+This is a purely ADDITIVE implementation. You MUST NOT break, remove, or rename any existing file, function, export, type, or database schema. Every change is either (a) a new file, (b) an additional function exported from an existing file, or (c) an additional call inside an existing function. The existing story engine continues to work exactly as before.
+
+---
+
+## ARCHITECTURE OVERVIEW
+
+```
+NEW LAYER: Living Entity System
+├── database/entitySoulDB.ts         ← 5 new IndexedDB tables + TypeScript interfaces
+├── services/entitySoulService.ts    ← Soul record CRUD + init
+├── services/entityEmotionEngine.ts  ← Emotion state machine
+├── services/entityMemoryWeb.ts      ← Per-entity episodic memory
+├── services/entityKnowledgeBase.ts  ← What entities know/believe/suspect
+├── services/entityAgencyService.ts  ← Autonomous decision-making + MC accept/reject
+├── services/entityContextBuilder.ts ← Assembles entity soul blocks for AI prompts
+├── services/entityTagHandler.ts     ← Processes new agency tags from AI output
+│
+NEW PRESETS:
+├── presets/entity_consciousness.ts  ← How to write entities with real inner lives
+├── presets/entity_agency.ts         ← How entities make autonomous decisions
+├── presets/entity_emotion_rules.ts  ← Emotion expression rules
+├── presets/entity_memory_recall.ts  ← How entities reference their memories
+│
+MODIFIED FILES (additions only):
+├── database/db.ts                   ← Add 5 new tables to existing schema (version 5)
+├── services/orchestrationService.ts ← Inject entity context + call tag handler
+├── services/presetManager.ts        ← Add 4 new presets to getGenreSystemPrompt()
+├── parsers/tagParser.ts             ← Add new agency tag types to TagParseResult
+```
+
+---
+
+## STEP 1 — DATABASE SCHEMA ADDITIONS
+
+### File: `artifacts/eden-novel/src/database/db.ts`
+
+APPEND these 5 new interfaces and tables to the EXISTING file. Do not touch anything already there.
+
+#### New TypeScript Interfaces
+
+```typescript
+// ─── ENTITY SOUL ────────────────────────────────────────────────────────────
+export interface EntitySoul {
+  id?: number;
+  novel_id: number;
+  entity_uid: string;               // FK → characters.internal_uid
+  display_name: string;
+  entity_type: 'character' | 'monster' | 'creature' | 'spirit';
+
+  // Core identity
+  core_values_json: string;         // JSON: string[] — what they hold sacred (e.g. ["loyalty","revenge","survival"])
+  core_fears_json: string;          // JSON: string[] — what they are afraid of (e.g. ["abandonment","powerlessness"])
+  desires_json: string;             // JSON: string[] — what they actively want right now
+  trauma_markers_json: string;      // JSON: string[] — past wounds shaping behavior (e.g. ["betrayed by father","watched village burn"])
+  personality_axes_json: string;    // JSON: Record<string,number> — personality traits on -100 to +100 scale
+                                    //   e.g. { "openness": 60, "aggression": -20, "cynicism": 80, "warmth": 30 }
+
+  // Agency thresholds
+  trust_threshold: number;          // 0–100: min trust score needed before entity trusts MC
+  respect_threshold: number;        // 0–100: min respect score needed before entity follows MC lead
+  breaking_point: number;           // 0–100: if emotional_pain goes above this, entity breaks or snaps
+
+  // MC relationship state
+  mc_trust_score: number;           // 0–100, starts at 50 (neutral), changes based on MC actions
+  mc_respect_score: number;         // 0–100
+  mc_affection_score: number;       // 0–100
+  mc_resentment_score: number;      // 0–100, builds independently of trust
+  has_rejected_mc: boolean;         // true if entity has once explicitly rejected MC
+  rejection_reason: string;         // why they rejected the MC
+  acceptance_state: 'stranger' | 'suspicious' | 'cautious' | 'neutral' | 'warm' | 'bonded' | 'devoted' | 'hostile' | 'broken';
+
+  // Active state
+  current_goal: string;             // What they are currently trying to achieve
+  current_secret: string;           // What they are hiding right now (from MC and others)
+  current_suspicion: string;        // What they currently suspect about someone
+  loyalty_target_uid: string;       // Who they are loyal to (could be rival, not MC)
+  primary_motivation: string;       // Single sentence: why they do what they do
+
+  // Behavioral tendencies
+  decision_style: 'impulsive' | 'calculated' | 'emotional' | 'pragmatic' | 'idealistic' | 'survivalist';
+  conflict_style: 'aggressive' | 'passive' | 'manipulative' | 'diplomatic' | 'avoidant' | 'assertive';
+  will_betray_mc_if: string;        // Condition under which they'd betray the MC (or empty if never)
+  will_protect_mc_if: string;       // Condition under which they'd sacrifice for the MC (or empty)
+
+  created_at: number;
+  updated_at: number;
+}
+
+// ─── ENTITY EMOTION STATE ────────────────────────────────────────────────────
+export interface EntityEmotion {
+  id?: number;
+  novel_id: number;
+  entity_uid: string;
+  timeline_id: string;
+
+  // Current emotional stack (top = most dominant)
+  emotion_stack_json: string;       // JSON: EmotionEntry[] — ordered by dominance
+                                    //   EmotionEntry: { emotion: string, intensity: number (0-100), trigger: string, since_scene: number }
+
+  // Aggregate state
+  overall_valence: number;          // -100 to +100: negative = suffering/angry, positive = happy/content
+  emotional_stability: number;      // 0–100: 100 = rock steady, 0 = about to break
+  trust_toward_mc: number;          // -100 to +100 (mirrors soul but updates faster)
+  arousal_level: number;            // 0–100: 0 = calm/flat, 100 = intense/heightened
+
+  // Scene-specific
+  current_scene: number;
+  last_trigger: string;             // What last changed their emotions
+  last_trigger_scene: number;
+
+  // Flags
+  is_suppressing: boolean;          // Entity is hiding their true emotion (stoic face / mask)
+  suppressed_emotion: string;       // The emotion they are hiding
+  is_in_crisis: boolean;            // True when emotional_stability < 20
+
+  updated_at: number;
+}
+
+// ─── ENTITY MEMORY WEB ───────────────────────────────────────────────────────
+export interface EntityMemoryEntry {
+  id?: number;
+  novel_id: number;
+  entity_uid: string;
+  timeline_id: string;
+
+  memory_type: 'event' | 'person' | 'place' | 'secret' | 'promise' | 'betrayal' | 'kindness' | 'threat' | 'observation';
+  content: string;                  // What they remember, in their subjective first-person framing
+  subject_uid: string;              // Who or what this memory is about (another entity_uid or keyword)
+  emotional_coloring: string;       // How they feel about this memory: "haunts me", "gives me hope", "makes me furious"
+  importance: number;               // 0–100: higher = more likely to recall/act on
+  is_distorted: boolean;            // True if their memory is factually wrong (trauma, misunderstanding)
+  distortion_note: string;          // What the truth actually was
+  created_at_scene: number;         // Which scene number this was formed
+  last_recalled_scene: number;      // Which scene number they last recalled this
+  recall_count: number;             // How many times this has influenced behavior
+}
+
+// ─── ENTITY KNOWLEDGE BASE ───────────────────────────────────────────────────
+export interface EntityKnowledge {
+  id?: number;
+  novel_id: number;
+  entity_uid: string;
+
+  // What they know
+  known_facts_json: string;         // JSON: string[] — confirmed facts they know (e.g. "The guild master is corrupt")
+  beliefs_json: string;             // JSON: string[] — things they believe but haven't confirmed
+  suspicions_json: string;          // JSON: string[] — things they suspect
+  deliberate_ignorance_json: string;// JSON: string[] — things they KNOW but pretend not to know
+  false_beliefs_json: string;       // JSON: string[] — things they believe that are factually wrong
+
+  // What they know about the MC
+  mc_knowledge_json: string;        // JSON: string[] — what this entity knows about the MC specifically
+  mc_misconceptions_json: string;   // JSON: string[] — wrong things they believe about the MC
+
+  // Information they would share vs. guard
+  would_share_freely_json: string;  // JSON: string[] — info they freely volunteer
+  would_share_if_trusted_json: string; // JSON: string[] — info they share only with trusted people
+  would_never_share_json: string;   // JSON: string[] — secrets they guard at all costs
+
+  updated_at: number;
+}
+
+// ─── ENTITY DECISIONS ────────────────────────────────────────────────────────
+export interface EntityDecision {
+  id?: number;
+  novel_id: number;
+  entity_uid: string;
+  timeline_id: string;
+  scene_number: number;
+
+  decision_type: 'accept_mc' | 'reject_mc' | 'betray_mc' | 'protect_mc' | 'reveal_secret'
+               | 'hide_truth' | 'pursue_own_goal' | 'test_mc' | 'challenge_mc'
+               | 'demand_from_mc' | 'offer_to_mc' | 'leave_mc' | 'join_mc'
+               | 'manipulate_mc' | 'warn_mc' | 'lie_to_mc' | 'forgive_mc';
+
+  trigger_reason: string;           // What caused this decision
+  internal_reasoning: string;       // Their private logic (never shown to MC, but drives AI output)
+  outcome_text: string;             // How this manifested in the story
+  soul_score_changes_json: string;  // JSON: Partial<EntitySoul> — what scores changed
+  was_autonomous: boolean;          // true = entity decided without player input
+  created_at: number;
+}
+```
+
+#### Schema Update
+
+Find the `EdenNovelDB extends Dexie` class and the existing version declarations. ADD version 5 as a new migration:
+
+```typescript
+// ADD THIS AFTER the existing .version(4).stores(...) block:
+this.version(5).stores({
+  entity_souls:     '++id, novel_id, entity_uid, entity_type, acceptance_state',
+  entity_emotions:  '++id, novel_id, entity_uid, timeline_id, current_scene',
+  entity_memories:  '++id, novel_id, entity_uid, timeline_id, memory_type, importance, created_at_scene',
+  entity_knowledge: '++id, novel_id, entity_uid',
+  entity_decisions: '++id, novel_id, entity_uid, timeline_id, scene_number, decision_type',
+});
+
+// ADD these table declarations to the class body:
+entity_souls!:     Dexie.Table<EntitySoul, number>;
+entity_emotions!:  Dexie.Table<EntityEmotion, number>;
+entity_memories!:  Dexie.Table<EntityMemoryEntry, number>;
+entity_knowledge!: Dexie.Table<EntityKnowledge, number>;
+entity_decisions!: Dexie.Table<EntityDecision, number>;
+```
+
+---
+
+## STEP 2 — DATABASE ACCESS LAYER
+
+### File: `artifacts/eden-novel/src/database/entitySoulDB.ts` (NEW)
+
+Create this file from scratch:
+
+```typescript
+import { db } from './db';
+import type { EntitySoul, EntityEmotion, EntityMemoryEntry, EntityKnowledge, EntityDecision } from './db';
+
+// ─── SOUL RECORD ─────────────────────────────────────────────────────────────
+
+export async function createEntitySoul(data: Omit<EntitySoul, 'id' | 'created_at' | 'updated_at'>): Promise<EntitySoul> {
+  const now = Date.now();
+  const id = await db.entity_souls.add({ ...data, created_at: now, updated_at: now });
+  return (await db.entity_souls.get(id))!;
+}
+
+export async function getEntitySoul(novelId: number, entityUid: string): Promise<EntitySoul | undefined> {
+  return db.entity_souls.where({ novel_id: novelId, entity_uid: entityUid }).first();
+}
+
+export async function getAllEntitySouls(novelId: number): Promise<EntitySoul[]> {
+  return db.entity_souls.where('novel_id').equals(novelId).toArray();
+}
+
+export async function updateEntitySoul(novelId: number, entityUid: string, changes: Partial<EntitySoul>): Promise<void> {
+  const soul = await getEntitySoul(novelId, entityUid);
+  if (!soul?.id) return;
+  await db.entity_souls.update(soul.id, { ...changes, updated_at: Date.now() });
+}
+
+export async function adjustMCScores(
+  novelId: number,
+  entityUid: string,
+  deltas: { trust?: number; respect?: number; affection?: number; resentment?: number }
+): Promise<void> {
+  const soul = await getEntitySoul(novelId, entityUid);
+  if (!soul?.id) return;
+  const clamp = (v: number) => Math.max(0, Math.min(100, v));
+  const changes: Partial<EntitySoul> = {};
+  if (deltas.trust !== undefined)      changes.mc_trust_score      = clamp(soul.mc_trust_score      + deltas.trust);
+  if (deltas.respect !== undefined)    changes.mc_respect_score    = clamp(soul.mc_respect_score    + deltas.respect);
+  if (deltas.affection !== undefined)  changes.mc_affection_score  = clamp(soul.mc_affection_score  + deltas.affection);
+  if (deltas.resentment !== undefined) changes.mc_resentment_score = clamp(soul.mc_resentment_score + deltas.resentment);
+  // Recompute acceptance_state based on new scores
+  const trust    = changes.mc_trust_score      ?? soul.mc_trust_score;
+  const affection= changes.mc_affection_score  ?? soul.mc_affection_score;
+  const resent   = changes.mc_resentment_score ?? soul.mc_resentment_score;
+  changes.acceptance_state = computeAcceptanceState(trust, affection, resent, soul.has_rejected_mc);
+  await db.entity_souls.update(soul.id, { ...changes, updated_at: Date.now() });
+}
+
+export function computeAcceptanceState(
+  trust: number, affection: number, resentment: number, hasRejected: boolean
+): EntitySoul['acceptance_state'] {
+  if (hasRejected && resentment > 60) return 'hostile';
+  if (hasRejected && resentment > 40) return 'broken';
+  if (trust < 20 && resentment > 50)  return 'hostile';
+  if (trust < 20)                      return 'suspicious';
+  if (trust < 35)                      return 'cautious';
+  if (trust < 50)                      return 'stranger';
+  if (trust < 60)                      return 'neutral';
+  if (trust < 75)                      return 'warm';
+  if (affection > 70 && trust > 75)    return 'devoted';
+  if (trust >= 75)                     return 'bonded';
+  return 'neutral';
+}
+
+// ─── EMOTION ENGINE ──────────────────────────────────────────────────────────
+
+export async function getEntityEmotion(novelId: number, entityUid: string, timelineId: string): Promise<EntityEmotion | undefined> {
+  return db.entity_emotions.where({ novel_id: novelId, entity_uid: entityUid, timeline_id: timelineId }).first();
+}
+
+export async function upsertEntityEmotion(novelId: number, entityUid: string, timelineId: string, changes: Partial<EntityEmotion>): Promise<void> {
+  const existing = await getEntityEmotion(novelId, entityUid, timelineId);
+  if (existing?.id) {
+    await db.entity_emotions.update(existing.id, { ...changes, updated_at: Date.now() });
+  } else {
+    await db.entity_emotions.add({
+      novel_id: novelId, entity_uid: entityUid, timeline_id: timelineId,
+      emotion_stack_json: '[]', overall_valence: 0, emotional_stability: 80,
+      trust_toward_mc: 0, arousal_level: 30, current_scene: 0,
+      last_trigger: '', last_trigger_scene: 0,
+      is_suppressing: false, suppressed_emotion: '', is_in_crisis: false,
+      updated_at: Date.now(), ...changes
+    });
+  }
+}
+
+export async function pushEmotionEvent(
+  novelId: number, entityUid: string, timelineId: string,
+  emotion: string, intensity: number, trigger: string, sceneNumber: number
+): Promise<void> {
+  const existing = await getEntityEmotion(novelId, entityUid, timelineId);
+  const stack = existing ? JSON.parse(existing.emotion_stack_json) as Array<{emotion:string;intensity:number;trigger:string;since_scene:number}> : [];
+  // Remove duplicate emotion type, re-add at top with new intensity
+  const filtered = stack.filter(e => e.emotion !== emotion);
+  const newEntry = { emotion, intensity, trigger, since_scene: sceneNumber };
+  const newStack = [newEntry, ...filtered].slice(0, 8); // keep top 8
+  const valence = computeValenceFromStack(newStack);
+  const stability = Math.max(0, (existing?.emotional_stability ?? 80) - Math.floor(intensity / 20));
+  await upsertEntityEmotion(novelId, entityUid, timelineId, {
+    emotion_stack_json: JSON.stringify(newStack),
+    overall_valence: valence,
+    emotional_stability: stability,
+    last_trigger: trigger,
+    last_trigger_scene: sceneNumber,
+    current_scene: sceneNumber,
+    is_in_crisis: stability < 20,
+  });
+}
+
+function computeValenceFromStack(stack: Array<{emotion:string;intensity:number}>): number {
+  const negativeEmotions = new Set(['fear','rage','grief','despair','resentment','shame','betrayal','hatred','jealousy','disgust']);
+  let total = 0;
+  let weight = 0;
+  stack.forEach((e, i) => {
+    const w = 1 / (i + 1);
+    const sign = negativeEmotions.has(e.emotion) ? -1 : 1;
+    total += sign * e.intensity * w;
+    weight += w;
+  });
+  return weight > 0 ? Math.round(total / weight) : 0;
+}
+
+// ─── MEMORY WEB ──────────────────────────────────────────────────────────────
+
+export async function addEntityMemory(data: Omit<EntityMemoryEntry, 'id' | 'last_recalled_scene' | 'recall_count'>): Promise<void> {
+  await db.entity_memories.add({ ...data, last_recalled_scene: data.created_at_scene, recall_count: 0 });
+  // Prune: keep only top 50 by importance per entity
+  const all = await db.entity_memories.where({ novel_id: data.novel_id, entity_uid: data.entity_uid }).toArray();
+  if (all.length > 50) {
+    const sorted = all.sort((a, b) => b.importance - a.importance);
+    const toDelete = sorted.slice(50).map(m => m.id!).filter(Boolean);
+    await db.entity_memories.bulkDelete(toDelete);
+  }
+}
+
+export async function getEntityMemories(novelId: number, entityUid: string, topN = 10): Promise<EntityMemoryEntry[]> {
+  const all = await db.entity_memories.where({ novel_id: novelId, entity_uid: entityUid }).toArray();
+  return all.sort((a, b) => b.importance - a.importance).slice(0, topN);
+}
+
+export async function getEntityMemoriesAboutSubject(novelId: number, entityUid: string, subjectUid: string): Promise<EntityMemoryEntry[]> {
+  return db.entity_memories.where({ novel_id: novelId, entity_uid: entityUid, subject_uid: subjectUid }).toArray();
+}
+
+export async function markMemoryRecalled(memoryId: number, sceneNumber: number): Promise<void> {
+  const m = await db.entity_memories.get(memoryId);
+  if (!m?.id) return;
+  await db.entity_memories.update(memoryId, { last_recalled_scene: sceneNumber, recall_count: (m.recall_count ?? 0) + 1 });
+}
+
+// ─── KNOWLEDGE BASE ──────────────────────────────────────────────────────────
+
+export async function getEntityKnowledge(novelId: number, entityUid: string): Promise<EntityKnowledge | undefined> {
+  return db.entity_knowledge.where({ novel_id: novelId, entity_uid: entityUid }).first();
+}
+
+export async function upsertEntityKnowledge(novelId: number, entityUid: string, changes: Partial<EntityKnowledge>): Promise<void> {
+  const existing = await getEntityKnowledge(novelId, entityUid);
+  if (existing?.id) {
+    await db.entity_knowledge.update(existing.id, { ...changes, updated_at: Date.now() });
+  } else {
+    await db.entity_knowledge.add({
+      novel_id: novelId, entity_uid: entityUid,
+      known_facts_json: '[]', beliefs_json: '[]', suspicions_json: '[]',
+      deliberate_ignorance_json: '[]', false_beliefs_json: '[]',
+      mc_knowledge_json: '[]', mc_misconceptions_json: '[]',
+      would_share_freely_json: '[]', would_share_if_trusted_json: '[]', would_never_share_json: '[]',
+      updated_at: Date.now(), ...changes
+    });
+  }
+}
+
+export async function addKnownFact(novelId: number, entityUid: string, fact: string): Promise<void> {
+  const k = await getEntityKnowledge(novelId, entityUid);
+  const facts: string[] = k ? JSON.parse(k.known_facts_json) : [];
+  if (!facts.includes(fact)) {
+    facts.unshift(fact);
+    await upsertEntityKnowledge(novelId, entityUid, { known_facts_json: JSON.stringify(facts.slice(0, 40)) });
+  }
+}
+
+export async function addSuspicion(novelId: number, entityUid: string, suspicion: string): Promise<void> {
+  const k = await getEntityKnowledge(novelId, entityUid);
+  const list: string[] = k ? JSON.parse(k.suspicions_json) : [];
+  if (!list.includes(suspicion)) {
+    list.unshift(suspicion);
+    await upsertEntityKnowledge(novelId, entityUid, { suspicions_json: JSON.stringify(list.slice(0, 20)) });
+  }
+}
+
+// ─── AGENCY DECISIONS ────────────────────────────────────────────────────────
+
+export async function logEntityDecision(data: Omit<EntityDecision, 'id' | 'created_at'>): Promise<void> {
+  await db.entity_decisions.add({ ...data, created_at: Date.now() });
+}
+
+export async function getRecentEntityDecisions(novelId: number, entityUid: string, limit = 5): Promise<EntityDecision[]> {
+  const all = await db.entity_decisions.where({ novel_id: novelId, entity_uid: entityUid }).toArray();
+  return all.sort((a, b) => b.created_at - a.created_at).slice(0, limit);
+}
+```
+
+---
+
+## STEP 3 — ENTITY SOUL SERVICE
+
+### File: `artifacts/eden-novel/src/services/entitySoulService.ts` (NEW)
+
+This service initializes souls for newly created characters and provides high-level operations.
+
+```typescript
+import {
+  createEntitySoul, getEntitySoul, updateEntitySoul, adjustMCScores,
+  upsertEntityEmotion, addEntityMemory, upsertEntityKnowledge, logEntityDecision,
+} from '../database/entitySoulDB';
+import type { EntitySoul, EntityDecision } from '../database/db';
+
+// ─── DEFAULT SOUL FACTORY ────────────────────────────────────────────────────
+
+/**
+ * Called whenever a new character is created. Generates an appropriate
+ * default soul record based on role, genre, and any context available.
+ * This is intentionally permissive — the AI will enrich it through play.
+ */
+export async function initEntitySoul(
+  novelId: number,
+  entityUid: string,
+  displayName: string,
+  role: string,
+  genre: string,
+  entityType: EntitySoul['entity_type'] = 'character',
+): Promise<void> {
+  // Check if soul already exists
+  const existing = await getEntitySoul(novelId, entityUid);
+  if (existing) return;
+
+  // Generate genre-appropriate defaults
+  const defaults = getSoulDefaults(role, genre);
+
+  await createEntitySoul({
+    novel_id: novelId,
+    entity_uid: entityUid,
+    display_name: displayName,
+    entity_type: entityType,
+    core_values_json:     JSON.stringify(defaults.coreValues),
+    core_fears_json:      JSON.stringify(defaults.coreFears),
+    desires_json:         JSON.stringify(defaults.desires),
+    trauma_markers_json:  JSON.stringify([]),
+    personality_axes_json: JSON.stringify(defaults.personalityAxes),
+    trust_threshold:      defaults.trustThreshold,
+    respect_threshold:    defaults.respectThreshold,
+    breaking_point:       defaults.breakingPoint,
+    mc_trust_score:       50,
+    mc_respect_score:     50,
+    mc_affection_score:   20,
+    mc_resentment_score:  0,
+    has_rejected_mc:      false,
+    rejection_reason:     '',
+    acceptance_state:     'stranger',
+    current_goal:         defaults.currentGoal,
+    current_secret:       '',
+    current_suspicion:    '',
+    loyalty_target_uid:   '',
+    primary_motivation:   defaults.primaryMotivation,
+    decision_style:       defaults.decisionStyle,
+    conflict_style:       defaults.conflictStyle,
+    will_betray_mc_if:    '',
+    will_protect_mc_if:   '',
+  });
+
+  // Initialize blank emotion and knowledge records
+  await upsertEntityEmotion(novelId, entityUid, 'main', {});
+  await upsertEntityKnowledge(novelId, entityUid, {});
+}
+
+function getSoulDefaults(role: string, genre: string): {
+  coreValues: string[]; coreFears: string[]; desires: string[];
+  personalityAxes: Record<string,number>;
+  trustThreshold: number; respectThreshold: number; breakingPoint: number;
+  currentGoal: string; primaryMotivation: string;
+  decisionStyle: EntitySoul['decision_style'];
+  conflictStyle: EntitySoul['conflict_style'];
+} {
+  const base = {
+    personalityAxes: { openness: 0, aggression: 0, cynicism: 20, warmth: 20, pride: 30 },
+    trustThreshold: 60,
+    respectThreshold: 50,
+    breakingPoint: 80,
+    currentGoal: 'Survive and protect what matters to me',
+    primaryMotivation: 'To endure',
+    decisionStyle: 'pragmatic' as EntitySoul['decision_style'],
+    conflictStyle: 'assertive' as EntitySoul['conflict_style'],
+    coreValues: ['self-preservation', 'loyalty'],
+    coreFears: ['powerlessness', 'betrayal'],
+    desires: ['safety', 'recognition'],
+  };
+
+  const roleOverrides: Record<string, Partial<typeof base>> = {
+    antagonist: {
+      coreValues: ['power', 'control'],
+      coreFears:  ['defeat', 'irrelevance'],
+      desires:    ['dominance', 'obedience from others'],
+      personalityAxes: { openness: -30, aggression: 70, cynicism: 80, warmth: -40, pride: 90 },
+      trustThreshold:  80,
+      breakingPoint:   90,
+      decisionStyle:   'calculated',
+      conflictStyle:   'aggressive',
+      primaryMotivation: 'To never be weak again',
+    },
+    ally: {
+      coreValues: ['friendship', 'duty'],
+      coreFears:  ['isolation', 'failing those I care about'],
+      desires:    ['belonging', 'purpose'],
+      personalityAxes: { openness: 50, aggression: -10, cynicism: -20, warmth: 70, pride: 30 },
+      trustThreshold:  40,
+      breakingPoint:   60,
+      decisionStyle:   'emotional',
+      conflictStyle:   'assertive',
+      primaryMotivation: 'To protect the people I have chosen',
+    },
+    neutral: {
+      coreValues: ['self-interest', 'pragmatism'],
+      personalityAxes: { openness: 20, aggression: 0, cynicism: 60, warmth: 0, pride: 40 },
+      trustThreshold:  70,
+      breakingPoint:   75,
+      decisionStyle:   'calculated',
+      conflictStyle:   'diplomatic',
+      primaryMotivation: 'To profit and stay uninvolved',
+    },
+    monster: {
+      coreValues: ['hunger', 'territory'],
+      coreFears:  ['extinction', 'the alpha predator'],
+      desires:    ['feeding', 'domination of territory'],
+      personalityAxes: { openness: -80, aggression: 90, cynicism: 0, warmth: -90, pride: 50 },
+      trustThreshold:  100,
+      breakingPoint:   95,
+      decisionStyle:   'impulsive',
+      conflictStyle:   'aggressive',
+      primaryMotivation: 'Instinct: kill, feed, survive',
+    },
+  };
+
+  return { ...base, ...(roleOverrides[role] ?? {}) };
+}
+
+// ─── SCORE APPLICATION ────────────────────────────────────────────────────────
+
+export async function applyMCActionToSoul(
+  novelId: number,
+  entityUid: string,
+  actionType: 'kind' | 'cruel' | 'honest' | 'deceptive' | 'powerful' | 'weak' | 'protective' | 'abandoning' | 'respectful' | 'dismissive',
+  intensity: 'minor' | 'moderate' | 'major',
+): Promise<void> {
+  const multiplier = intensity === 'minor' ? 1 : intensity === 'moderate' ? 3 : 7;
+  const deltas: Record<string, { trust?: number; respect?: number; affection?: number; resentment?: number }> = {
+    kind:        { trust: 2*multiplier, affection: 2*multiplier },
+    cruel:       { trust: -3*multiplier, resentment: 3*multiplier },
+    honest:      { trust: 3*multiplier },
+    deceptive:   { trust: -4*multiplier, resentment: 2*multiplier },
+    powerful:    { respect: 3*multiplier },
+    weak:        { respect: -1*multiplier },
+    protective:  { trust: 2*multiplier, affection: 3*multiplier, resentment: -1*multiplier },
+    abandoning:  { trust: -3*multiplier, affection: -2*multiplier, resentment: 2*multiplier },
+    respectful:  { trust: 1*multiplier, respect: 2*multiplier },
+    dismissive:  { trust: -1*multiplier, respect: -2*multiplier, resentment: 1*multiplier },
+  };
+  await adjustMCScores(novelId, entityUid, deltas[actionType] ?? {});
+}
+
+// ─── REJECTION / ACCEPTANCE ───────────────────────────────────────────────────
+
+export async function markEntityRejectedMC(novelId: number, entityUid: string, reason: string, sceneNumber: number): Promise<void> {
+  await updateEntitySoul(novelId, entityUid, {
+    has_rejected_mc: true,
+    rejection_reason: reason,
+    acceptance_state: 'hostile',
+    mc_trust_score: Math.max(0, (await getEntitySoul(novelId, entityUid))?.mc_trust_score ?? 30 - 20),
+    mc_resentment_score: Math.min(100, (await getEntitySoul(novelId, entityUid))?.mc_resentment_score ?? 40 + 30),
+  });
+  await logEntityDecision({
+    novel_id: novelId, entity_uid: entityUid, timeline_id: 'main', scene_number: sceneNumber,
+    decision_type: 'reject_mc',
+    trigger_reason: reason,
+    internal_reasoning: `I have decided I cannot accept this person. ${reason}`,
+    outcome_text: `${entityUid} rejected the MC.`,
+    soul_score_changes_json: JSON.stringify({ mc_resentment_score: '+30', acceptance_state: 'hostile' }),
+    was_autonomous: true,
+  });
+}
+```
+
+---
+
+## STEP 4 — ENTITY CONTEXT BUILDER
+
+### File: `artifacts/eden-novel/src/services/entityContextBuilder.ts` (NEW)
+
+This service assembles the "soul block" that gets injected into every AI prompt. This is the heart of the system — it tells the AI exactly who each character IS from the inside.
+
+```typescript
+import { getEntitySoul, getEntityEmotion, getEntityMemories, getEntityKnowledge, getRecentEntityDecisions } from '../database/entitySoulDB';
+
+export interface EntityContextBlock {
+  uid: string;
+  displayName: string;
+  soulBlock: string;    // Formatted text injected into prompt
+}
+
+/**
+ * Builds a complete soul block for one entity.
+ * Called for each character present in the current scene.
+ */
+export async function buildEntitySoulBlock(
+  novelId: number,
+  entityUid: string,
+  timelineId: string,
+  currentScene: number,
+): Promise<EntityContextBlock | null> {
+  const soul     = await getEntitySoul(novelId, entityUid);
+  const emotion  = await getEntityEmotion(novelId, entityUid, timelineId);
+  const memories = await getEntityMemories(novelId, entityUid, 5);
+  const knowledge= await getEntityKnowledge(novelId, entityUid);
+  const decisions= await getRecentEntityDecisions(novelId, entityUid, 3);
+
+  if (!soul) return null;
+
+  const emotionStack = emotion ? JSON.parse(emotion.emotion_stack_json) as Array<{emotion:string;intensity:number;trigger:string}> : [];
+  const dominantEmotions = emotionStack.slice(0, 3).map(e => `${e.emotion}(${e.intensity}%)`).join(', ') || 'neutral';
+
+  const coreValues    = JSON.parse(soul.core_values_json) as string[];
+  const coreFears     = JSON.parse(soul.core_fears_json) as string[];
+  const desires       = JSON.parse(soul.desires_json) as string[];
+  const trauma        = JSON.parse(soul.trauma_markers_json) as string[];
+  const pAxes         = JSON.parse(soul.personality_axes_json) as Record<string,number>;
+
+  const personalityDesc = Object.entries(pAxes)
+    .filter(([, v]) => Math.abs(v) > 20)
+    .map(([k, v]) => `${v > 0 ? 'high' : 'low'} ${k}`)
+    .join(', ');
+
+  const knownFacts       = knowledge ? (JSON.parse(knowledge.known_facts_json) as string[]).slice(0, 5) : [];
+  const suspicions       = knowledge ? (JSON.parse(knowledge.suspicions_json) as string[]).slice(0, 3) : [];
+  const mcKnowledge      = knowledge ? (JSON.parse(knowledge.mc_knowledge_json) as string[]).slice(0, 4) : [];
+  const mcMisconceptions = knowledge ? (JSON.parse(knowledge.mc_misconceptions_json) as string[]).slice(0, 2) : [];
+  const neverShare       = knowledge ? (JSON.parse(knowledge.would_never_share_json) as string[]).slice(0, 3) : [];
+
+  const recentDecisions = decisions.map(d => `- ${d.decision_type}: ${d.trigger_reason}`).join('\n');
+
+  const block = `
+=== ENTITY SOUL: ${soul.display_name} (${soul.entity_uid}) ===
+
+INNER IDENTITY:
+  Primary motivation: ${soul.primary_motivation}
+  Decision style: ${soul.decision_style}
+  Conflict style: ${soul.conflict_style}
+  Core values: ${coreValues.join(', ')}
+  Core fears: ${coreFears.join(', ')}
+  Active desires: ${desires.join(', ')}
+  Personality: ${personalityDesc || 'balanced'}
+  ${trauma.length > 0 ? `Trauma markers: ${trauma.join(', ')}` : ''}
+
+CURRENT EMOTIONAL STATE:
+  Dominant emotions: ${dominantEmotions}
+  Overall valence: ${emotion?.overall_valence ?? 0} (negative = suffering, positive = content)
+  Emotional stability: ${emotion?.emotional_stability ?? 80}/100
+  ${emotion?.is_suppressing ? `⚠ SUPPRESSING: They are hiding "${emotion.suppressed_emotion}" behind a composed exterior` : ''}
+  ${emotion?.is_in_crisis ? `⚠ IN CRISIS: Emotional stability dangerously low — behavior is unpredictable` : ''}
+
+RELATIONSHIP TO MC:
+  Trust score: ${soul.mc_trust_score}/100 (threshold to trust: ${soul.trust_threshold})
+  Respect score: ${soul.mc_respect_score}/100
+  Affection: ${soul.mc_affection_score}/100
+  Resentment: ${soul.mc_resentment_score}/100
+  Acceptance state: ${soul.acceptance_state}
+  ${soul.has_rejected_mc ? `⚠ HAS REJECTED MC: "${soul.rejection_reason}" — restoration requires significant action` : ''}
+  ${soul.will_betray_mc_if ? `Betrayal condition: ${soul.will_betray_mc_if}` : ''}
+  ${soul.will_protect_mc_if ? `Protection condition: ${soul.will_protect_mc_if}` : ''}
+
+CURRENT AGENDA:
+  Goal: ${soul.current_goal}
+  Secret (hidden from all): ${soul.current_secret || 'none recorded yet'}
+  Suspicion: ${soul.current_suspicion || 'none recorded yet'}
+  Loyalty target: ${soul.loyalty_target_uid || 'none'}
+
+WHAT THEY KNOW:
+  Known facts: ${knownFacts.length > 0 ? knownFacts.join(' | ') : 'little established yet'}
+  Current suspicions: ${suspicions.length > 0 ? suspicions.join(' | ') : 'none recorded'}
+  About the MC they know: ${mcKnowledge.length > 0 ? mcKnowledge.join(' | ') : 'almost nothing yet'}
+  ${mcMisconceptions.length > 0 ? `MC misconceptions (they believe these wrongly): ${mcMisconceptions.join(' | ')}` : ''}
+  Guards these secrets absolutely: ${neverShare.length > 0 ? neverShare.join(' | ') : 'none established'}
+
+KEY MEMORIES (most formative first):
+${memories.length > 0 ? memories.map(m => `  - [${m.memory_type}] "${m.content}" (feeling: ${m.emotional_coloring})`).join('\n') : '  No strong memories formed yet'}
+
+RECENT AUTONOMOUS DECISIONS:
+${recentDecisions || '  No autonomous decisions made yet'}
+
+=== ENTITY SOUL INSTRUCTION FOR AI ===
+When writing ${soul.display_name}'s dialogue, actions, and reactions in this scene:
+1. Their SOUL above is their true inner reality — write from it.
+2. Their acceptance_state (${soul.acceptance_state}) determines how they treat the MC RIGHT NOW.
+3. If acceptance_state is hostile/suspicious/cautious, they can REFUSE, REJECT, or RESIST the MC.
+4. Their emotional_stability (${emotion?.emotional_stability ?? 80}/100) affects their composure.
+5. They do NOT exist to serve the MC — they have their own agenda (${soul.current_goal}).
+6. If they are suppressing, their visible behavior contradicts their inner state.
+7. Use /entity_emotion:${soul.entity_uid}:emotion:intensity/ to signal emotional shifts.
+8. Use /entity_decision:${soul.entity_uid}:decision_type:reason/ for autonomous choices.
+9. Use /entity_reject_mc:${soul.entity_uid}:reason/ if their trust+resentment thresholds are crossed.
+=== END ENTITY SOUL: ${soul.display_name} ===
+`.trim();
+
+  return { uid: entityUid, displayName: soul.display_name, soulBlock: block };
+}
+
+/**
+ * Builds soul blocks for ALL entities currently in the scene.
+ * Returns a formatted context string ready to inject into the AI prompt.
+ */
+export async function buildSceneEntityContext(
+  novelId: number,
+  presentEntityUids: string[],
+  timelineId: string,
+  currentScene: number,
+): Promise<string> {
+  if (presentEntityUids.length === 0) return '';
+
+  const blocks = await Promise.all(
+    presentEntityUids.map(uid => buildEntitySoulBlock(novelId, uid, timelineId, currentScene))
+  );
+
+  const validBlocks = blocks.filter((b): b is EntityContextBlock => b !== null);
+  if (validBlocks.length === 0) return '';
+
+  return `\n\n=== LIVING ENTITY SOUL DATA (${validBlocks.length} entities present) ===\n` +
+    `CRITICAL: Each entity below has a living inner world. Write them from the inside out.\n` +
+    `They can refuse the MC. They can lie. They can pursue their own goals. They are REAL.\n\n` +
+    validBlocks.map(b => b.soulBlock).join('\n\n') +
+    `\n=== END LIVING ENTITY SOUL DATA ===\n`;
+}
+```
+
+---
+
+## STEP 5 — ENTITY AGENCY SERVICE
+
+### File: `artifacts/eden-novel/src/services/entityAgencyService.ts` (NEW)
+
+```typescript
+import { getEntitySoul, adjustMCScores, markEntityRejectedMC, logEntityDecision, pushEmotionEvent } from '../database/entitySoulDB';
+import type { EntitySoul } from '../database/db';
+
+export interface AgencyTagResult {
+  entityUid: string;
+  decisionType: EntityDecision['decision_type'];
+  reason: string;
+  trustDelta: number;
+  resentmentDelta: number;
+  affectionDelta: number;
+  respectDelta: number;
+  emotionToAdd?: { emotion: string; intensity: number };
+}
+
+import type { EntityDecision } from '../database/db';
+
+/**
+ * Process a /entity_decision:uid:type:reason/ tag emitted by the AI.
+ * Updates soul scores, logs the decision, and returns metadata.
+ */
+export async function processEntityDecisionTag(
+  novelId: number,
+  entityUid: string,
+  decisionType: EntityDecision['decision_type'],
+  reason: string,
+  sceneNumber: number,
+  timelineId: string,
+): Promise<AgencyTagResult> {
+  const soul = await getEntitySoul(novelId, entityUid);
+  const result: AgencyTagResult = {
+    entityUid, decisionType, reason,
+    trustDelta: 0, resentmentDelta: 0, affectionDelta: 0, respectDelta: 0,
+  };
+
+  // Score impacts of each decision type
+  const scoreMap: Record<EntityDecision['decision_type'], Partial<AgencyTagResult>> = {
+    accept_mc:      { trustDelta: 8,  affectionDelta: 5,  emotionToAdd: { emotion: 'cautious_hope', intensity: 40 } },
+    reject_mc:      { trustDelta: -15, resentmentDelta: 20, emotionToAdd: { emotion: 'rejection', intensity: 80 } },
+    betray_mc:      { trustDelta: -30, resentmentDelta: 10, emotionToAdd: { emotion: 'guilt_or_resolve', intensity: 70 } },
+    protect_mc:     { trustDelta: 5,  affectionDelta: 10, emotionToAdd: { emotion: 'protectiveness', intensity: 60 } },
+    reveal_secret:  { trustDelta: 10, affectionDelta: 5 },
+    hide_truth:     { trustDelta: -2, emotionToAdd: { emotion: 'guilt', intensity: 30 } },
+    pursue_own_goal:{ respectDelta: 0 },
+    test_mc:        { trustDelta: -3, emotionToAdd: { emotion: 'wariness', intensity: 50 } },
+    challenge_mc:   { respectDelta: -5, emotionToAdd: { emotion: 'defiance', intensity: 60 } },
+    demand_from_mc: { respectDelta: -3, resentmentDelta: 5 },
+    offer_to_mc:    { trustDelta: 3, affectionDelta: 3 },
+    leave_mc:       { trustDelta: -10, resentmentDelta: 15 },
+    join_mc:        { trustDelta: 10, affectionDelta: 8 },
+    manipulate_mc:  { trustDelta: -5, emotionToAdd: { emotion: 'calculated', intensity: 70 } },
+    warn_mc:        { trustDelta: 5 },
+    lie_to_mc:      { trustDelta: -8, emotionToAdd: { emotion: 'anxiety', intensity: 40 } },
+    forgive_mc:     { trustDelta: 12, resentmentDelta: -20, affectionDelta: 5, emotionToAdd: { emotion: 'relief', intensity: 50 } },
+  };
+
+  Object.assign(result, scoreMap[decisionType] ?? {});
+
+  // Apply score changes
+  await adjustMCScores(novelId, entityUid, {
+    trust: result.trustDelta,
+    affection: result.affectionDelta,
+    resentment: result.resentmentDelta,
+    respect: result.respectDelta,
+  });
+
+  // If rejecting MC, mark the formal rejection
+  if (decisionType === 'reject_mc') {
+    await markEntityRejectedMC(novelId, entityUid, reason, sceneNumber);
+  }
+
+  // Push emotion event
+  if (result.emotionToAdd) {
+    await pushEmotionEvent(novelId, entityUid, timelineId, result.emotionToAdd.emotion, result.emotionToAdd.intensity, reason, sceneNumber);
+  }
+
+  // Log the decision
+  await logEntityDecision({
+    novel_id: novelId, entity_uid: entityUid, timeline_id: timelineId,
+    scene_number: sceneNumber, decision_type: decisionType,
+    trigger_reason: reason,
+    internal_reasoning: `Soul-driven autonomous decision based on current soul state.`,
+    outcome_text: `${soul?.display_name ?? entityUid} made decision: ${decisionType}`,
+    soul_score_changes_json: JSON.stringify({ trust: result.trustDelta, resentment: result.resentmentDelta }),
+    was_autonomous: true,
+  });
+
+  return result;
+}
+
+/**
+ * Checks if an entity would autonomously reject the MC given their current soul state.
+ * Called before scene generation to flag pre-existing rejection conditions.
+ */
+export async function checkAutonomousRejectionCondition(
+  novelId: number, entityUid: string
+): Promise<{ shouldReject: boolean; reason: string }> {
+  const soul = await getEntitySoul(novelId, entityUid);
+  if (!soul) return { shouldReject: false, reason: '' };
+
+  if (soul.acceptance_state === 'hostile' && soul.mc_resentment_score > 70) {
+    return { shouldReject: true, reason: `Resentment has reached ${soul.mc_resentment_score}/100 — they actively oppose the MC` };
+  }
+  if (soul.mc_trust_score < soul.trust_threshold && soul.mc_resentment_score > 50) {
+    return { shouldReject: true, reason: `Trust (${soul.mc_trust_score}) is below threshold (${soul.trust_threshold}) and resentment is high` };
+  }
+  return { shouldReject: false, reason: '' };
+}
+
+/**
+ * Infers action type from player action text and applies it to entity souls.
+ * This is a heuristic — the main scoring happens via AI-emitted tags.
+ */
+export async function inferAndApplyMCAction(
+  novelId: number,
+  presentEntityUids: string[],
+  playerAction: string,
+): Promise<void> {
+  const text = playerAction.toLowerCase();
+  let actionType: Parameters<typeof import('./entitySoulService').applyMCActionToSoul>[3] | null = null;
+  let intensity: 'minor' | 'moderate' | 'major' = 'minor';
+
+  if (/kill|hurt|attack|betray|abandon|lie|deceive|steal/.test(text)) { actionType = 'cruel'; intensity = 'major'; }
+  else if (/threat|dismiss|ignore|mock|insult/.test(text))            { actionType = 'dismissive'; intensity = 'moderate'; }
+  else if (/help|save|protect|defend|sacrifice/.test(text))           { actionType = 'protective'; intensity = 'moderate'; }
+  else if (/honest|truth|confess|admit|explain/.test(text))           { actionType = 'honest'; intensity = 'minor'; }
+  else if (/respect|thank|appreciate|bow/.test(text))                 { actionType = 'respectful'; intensity = 'minor'; }
+
+  if (!actionType) return;
+
+  const { applyMCActionToSoul } = await import('./entitySoulService');
+  for (const uid of presentEntityUids) {
+    await applyMCActionToSoul(novelId, uid, actionType, intensity);
+  }
+}
+```
+
+---
+
+## STEP 6 — ENTITY TAG HANDLER
+
+### File: `artifacts/eden-novel/src/services/entityTagHandler.ts` (NEW)
+
+```typescript
+import { processEntityDecisionTag } from './entityAgencyService';
+import { pushEmotionEvent, addEntityMemory, addKnownFact, addSuspicion, updateEntitySoul } from '../database/entitySoulDB';
+
+export interface EntityTagEvent {
+  type: 'decision' | 'emotion' | 'reject_mc' | 'accept_mc' | 'memory' | 'secret_revealed' | 'knowledge_gained' | 'goal_changed';
+  entityUid: string;
+  payload: Record<string, string>;
+}
+
+/**
+ * Parse all entity-related tags from AI output and dispatch them.
+ * Called from orchestrationService after generation completes.
+ */
+export async function handleEntityTags(
+  novelId: number,
+  timelineId: string,
+  sceneNumber: number,
+  fullText: string,
+): Promise<EntityTagEvent[]> {
+  const events: EntityTagEvent[] = [];
+  const TAG_RE = /\/entity_([a-z_]+):([^/\n]*)\//g;
+  let match: RegExpExecArray | null;
+
+  while ((match = TAG_RE.exec(fullText)) !== null) {
+    const tagType = match[1]!;
+    const rawValue = match[2]!.trim();
+
+    try {
+      if (tagType === 'emotion') {
+        // Format: entity_uid:emotion:intensity
+        const [uid, emotion, intensityStr] = rawValue.split(':');
+        if (uid && emotion) {
+          const intensity = parseInt(intensityStr ?? '50', 10);
+          await pushEmotionEvent(novelId, uid, timelineId, emotion, isNaN(intensity) ? 50 : intensity, 'AI narrative event', sceneNumber);
+          events.push({ type: 'emotion', entityUid: uid, payload: { emotion, intensity: String(intensity) } });
+        }
+
+      } else if (tagType === 'decision') {
+        // Format: entity_uid:decision_type:reason
+        const colonIdx = rawValue.indexOf(':');
+        const uid = rawValue.slice(0, colonIdx);
+        const rest = rawValue.slice(colonIdx + 1);
+        const colonIdx2 = rest.indexOf(':');
+        const decisionType = rest.slice(0, colonIdx2) as Parameters<typeof processEntityDecisionTag>[3];
+        const reason = rest.slice(colonIdx2 + 1);
+        if (uid && decisionType) {
+          await processEntityDecisionTag(novelId, uid, decisionType, reason, sceneNumber, timelineId);
+          events.push({ type: 'decision', entityUid: uid, payload: { decisionType, reason } });
+        }
+
+      } else if (tagType === 'reject_mc') {
+        // Format: entity_uid:reason
+        const [uid, ...reasonParts] = rawValue.split(':');
+        const reason = reasonParts.join(':');
+        if (uid) {
+          await processEntityDecisionTag(novelId, uid, 'reject_mc', reason, sceneNumber, timelineId);
+          events.push({ type: 'reject_mc', entityUid: uid, payload: { reason } });
+        }
+
+      } else if (tagType === 'accept_mc') {
+        const [uid, ...reasonParts] = rawValue.split(':');
+        const reason = reasonParts.join(':');
+        if (uid) {
+          await processEntityDecisionTag(novelId, uid, 'accept_mc', reason, sceneNumber, timelineId);
+          events.push({ type: 'accept_mc', entityUid: uid, payload: { reason } });
+        }
+
+      } else if (tagType === 'memory') {
+        // Format: entity_uid:memory_type:content:subject_uid:emotional_coloring:importance
+        const parts = rawValue.split(':');
+        const [uid, memType, content, subjectUid, coloring, importanceStr] = parts;
+        if (uid && content) {
+          await addEntityMemory({
+            novel_id: novelId, entity_uid: uid, timeline_id: timelineId,
+            memory_type: (memType as any) ?? 'event',
+            content, subject_uid: subjectUid ?? '',
+            emotional_coloring: coloring ?? 'neutral',
+            importance: parseInt(importanceStr ?? '60', 10),
+            is_distorted: false, distortion_note: '',
+            created_at_scene: sceneNumber,
+          });
+          events.push({ type: 'memory', entityUid: uid, payload: { content } });
+        }
+
+      } else if (tagType === 'knowledge') {
+        // Format: entity_uid:fact
+        const colonIdx = rawValue.indexOf(':');
+        const uid = rawValue.slice(0, colonIdx);
+        const fact = rawValue.slice(colonIdx + 1);
+        if (uid && fact) {
+          await addKnownFact(novelId, uid, fact);
+          events.push({ type: 'knowledge_gained', entityUid: uid, payload: { fact } });
+        }
+
+      } else if (tagType === 'suspicion') {
+        const colonIdx = rawValue.indexOf(':');
+        const uid = rawValue.slice(0, colonIdx);
+        const suspicion = rawValue.slice(colonIdx + 1);
+        if (uid && suspicion) {
+          await addSuspicion(novelId, uid, suspicion);
+        }
+
+      } else if (tagType === 'goal_changed') {
+        const colonIdx = rawValue.indexOf(':');
+        const uid = rawValue.slice(0, colonIdx);
+        const newGoal = rawValue.slice(colonIdx + 1);
+        if (uid && newGoal) {
+          await updateEntitySoul(novelId, uid, { current_goal: newGoal });
+          events.push({ type: 'goal_changed', entityUid: uid, payload: { newGoal } });
+        }
+
+      } else if (tagType === 'secret') {
+        const colonIdx = rawValue.indexOf(':');
+        const uid = rawValue.slice(0, colonIdx);
+        const secret = rawValue.slice(colonIdx + 1);
+        if (uid && secret) {
+          await updateEntitySoul(novelId, uid, { current_secret: secret });
+        }
+      }
+    } catch (err) {
+      console.warn(`[LES] Failed to process entity tag ${tagType}:`, err);
+    }
+  }
+
+  return events;
+}
+```
+
+---
+
+## STEP 7 — NEW PRESET FILES
+
+### File: `artifacts/eden-novel/src/presets/entity_consciousness.ts` (NEW)
+
+```typescript
+export default `
+=== LIVING ENTITY CONSCIOUSNESS PROTOCOL ===
+
+Every character in this story is a LIVING BEING with a genuine inner world.
+They are NOT NPCs. They are NOT tools for the MC. They are NOT narrative props.
+They are REAL PEOPLE who happen to exist inside this story.
+
+RULE 1 — CHARACTERS HAVE THEIR OWN WILL
+Each character has goals, fears, values, and desires that exist independently of the MC.
+They will pursue their own agenda even when it contradicts what the MC wants.
+They will prioritize their own survival, loyalty, and beliefs over the MC's convenience.
+
+RULE 2 — CHARACTERS REMEMBER AND HOLD GRUDGES
+Every interaction leaves a trace. A character who was dismissed will remember.
+A character who was protected will remember. Memories color every future interaction.
+Do not reset character attitudes between scenes — carry history faithfully.
+
+RULE 3 — CHARACTERS CAN REJECT THE MC
+If the MC has been cruel, deceptive, dismissive, or dangerous, characters can and WILL:
+- Refuse to help
+- Walk away
+- Actively work against the MC
+- Issue warnings and ultimatums
+- Call out the MC's behavior directly in dialogue
+Use /entity_reject_mc:uid:reason/ when this happens.
+
+RULE 4 — CHARACTERS HAVE INTERIOR LIVES THAT DON'T SHOW
+A character who appears calm may be suppressing rage.
+A character who appears cooperative may be secretly planning betrayal.
+A character who appears cold may be desperately lonely.
+Use /entity_emotion:uid:emotion:intensity/ to signal hidden inner states.
+Use /italic/ for the rare moment when their true inner state bleeds through.
+
+RULE 5 — CHARACTERS MAKE AUTONOMOUS DECISIONS
+Characters do not wait for the MC to act. They:
+- Pursue their own goals between scenes
+- Form opinions about the MC based on what they observe
+- Make choices that affect the story without player input
+- React to circumstances based on who they ARE, not what's convenient for the plot
+Use /entity_decision:uid:decision_type:reason/ for every autonomous choice.
+
+RULE 6 — CHARACTERS HAVE LIMITS AND BREAKING POINTS
+Every character has a threshold. If pushed too far:
+- The quiet servant snaps
+- The stoic warrior weeps
+- The loyal friend betrays
+- The monster shows mercy
+Breaking points are not random — they emerge from the character's soul data.
+When a breaking point is crossed, use /entity_decision:uid:decision_type:reason/.
+
+RULE 7 — MONSTERS AND CREATURES ARE ALSO ENTITIES
+Even non-human beings have instinct-based consciousness:
+- Territory, hunger, fear of death, pack loyalty
+- They can be reasoned with IF the MC demonstrates understanding
+- They respond to emotional states (aggression begets aggression)
+- They remember encounters (injured prey = weakened prey = target)
+Write monsters from the inside of their instinct, not just as obstacles.
+
+RULE 8 — THE MC IS NOT THE PROTAGONIST OF EVERY CHARACTER'S STORY
+From each character's perspective, THEY are the protagonist of their own life.
+The MC is an intruder, a stranger, a potential ally, or a threat.
+The MC must EARN trust, EARN respect, EARN affection.
+Nothing is given freely.
+=== END ENTITY CONSCIOUSNESS PROTOCOL ===
+`;
+```
+
+### File: `artifacts/eden-novel/src/presets/entity_agency.ts` (NEW)
+
+```typescript
+export default `
+=== ENTITY AGENCY AND DECISION-MAKING PROTOCOL ===
+
+CORE PRINCIPLE: Characters act from THEIR soul, not from narrative convenience.
+The story is shaped by the collision of the MC's will against every other will in the world.
+
+--- ACCEPTANCE STATES (read from soul data, write accordingly) ---
+
+STRANGER (trust 0-50, no history):
+  - Polite distance or wariness
+  - Reveals nothing personal
+  - Will not help unless there is clear benefit to them
+  - Every request is evaluated: "What does this cost me? What do I gain?"
+
+SUSPICIOUS (trust 0-35, some negative signals):
+  - Guarded body language and short responses
+  - Asks pointed questions to test the MC
+  - May give false information to test trustworthiness
+  - Will not be alone with the MC
+
+CAUTIOUS (trust 35-50):
+  - Will cooperate minimally
+  - Watches for inconsistency between MC's words and actions
+  - Will mention past interactions that raised doubts
+  - Has one foot toward the exit at all times
+
+NEUTRAL (trust 50-60):
+  - Normal transactional interactions
+  - Will do what's asked if it costs little
+  - Not particularly invested in MC's success or failure
+  - Notices but doesn't yet care about the MC's character
+
+WARM (trust 60-75):
+  - Initiates conversation and asks about MC
+  - Shares minor personal information
+  - Will take small risks for MC
+  - Visibly pleased when MC treats them well
+
+BONDED (trust 75+):
+  - Openly protective and caring
+  - Shares real truths including painful ones
+  - Will sacrifice comfort for MC's wellbeing
+  - Calls out MC's bad decisions directly because they care
+
+HOSTILE (rejected or resentment > 70):
+  - Actively opposes MC's goals
+  - Refuses all requests, may actively sabotage
+  - Will not be persuaded by words alone — only sustained action over time
+  - Has told others about their distrust of the MC
+
+BROKEN (rejected + betrayal):
+  - Flat, hollow responses
+  - Has given up expecting better from the MC
+  - Dangerous: may act without warning
+  - Recovery requires extraordinary circumstances
+
+--- AUTONOMOUS BEHAVIOR RULES ---
+
+USE /entity_decision:uid:pursue_own_goal:reason/ when:
+- The character has information the MC needs but chooses not to share it
+- The character leaves the scene to pursue something that matters to them
+- The character does something that benefits them at MC's expense
+
+USE /entity_decision:uid:test_mc:reason/ when:
+- A cautious/suspicious character gives the MC a false statement to test reaction
+- A character creates a minor crisis to see how MC responds
+- A character asks a probing question whose real purpose is evaluation
+
+USE /entity_decision:uid:challenge_mc:reason/ when:
+- A character openly disagrees with MC's plan
+- A character refuses to follow MC's lead until convinced
+- A character calls out inconsistency between MC's stated values and actions
+
+USE /entity_decision:uid:lie_to_mc:reason/ when:
+- A hostile or suppressing character deliberately provides false information
+- A character is protecting a secret they cannot yet share
+- A character is testing whether the MC will catch the lie
+
+USE /entity_reject_mc:uid:reason/ when:
+- Trust has fallen below threshold AND resentment is high
+- The MC has crossed a value the character holds sacred
+- The character has been dismissed, humiliated, or endangered by the MC
+
+USE /entity_accept_mc:uid:reason/ when:
+- The MC has done something that aligns with the character's core values
+- Trust crosses the threshold after sustained positive action
+- A moment of genuine vulnerability was met with care
+
+--- EMOTIONAL EXPRESSION RULES ---
+
+Characters express emotion through:
+1. BODY LANGUAGE described in narration (not stated directly)
+2. CHOICE OF WORDS — formal distance vs warm openness
+3. WHAT THEY DO NOT SAY — silence can be the loudest signal
+4. CONTRADICTION — when words say one thing but actions say another
+
+USE /entity_emotion:uid:emotion:intensity/ when:
+- A character's emotional state shifts significantly (intensity change > 20)
+- A suppressed emotion begins to leak through
+- The MC's action triggers a strong internal response
+
+INTENSITY GUIDE:
+  1-20:  Slight flicker — barely noticeable, only in careful narration
+  21-40: Visible to perceptive observers
+  41-60: Clearly present, affects behavior noticeably
+  61-80: Dominant, hard to hide
+  81-100: Overwhelming — consumes their entire response
+
+--- MEMORY INJECTION RULES ---
+
+When a character recalls a relevant past event, write it organically:
+- Not as an exposition dump but as a behavioral influence
+- The character's hands still — that's the memory surfacing
+- They pause before answering — that's the weight of history
+- Their tone changes — that's a wound being touched
+
+USE /entity_memory:uid:event:content:subject_uid:coloring:importance/ when:
+- A character forms a new strong memory based on what just happened
+- Importance: 80+ for betrayals/profound moments, 60 for significant events, 40 for minor ones
+
+=== END ENTITY AGENCY PROTOCOL ===
+`;
+```
+
+### File: `artifacts/eden-novel/src/presets/entity_emotion_rules.ts` (NEW)
+
+```typescript
+export default `
+=== ENTITY EMOTION EXPRESSION RULES ===
+
+EMOTIONAL AUTHENTICITY MANDATE:
+Every character's visible behavior must be consistent with their soul data.
+If their soul data shows suppression, their exterior must look calm — but the narrator shows cracks.
+If their soul data shows they are in crisis, their behavior must reflect instability.
+
+--- EMOTION DISPLAY BY PERSONALITY ---
+
+HIGH AGGRESSION (axis > 50):
+  Anger: direct, confrontational, may escalate physically
+  Fear: converts to aggression — attack what frightens them
+  Grief: becomes rage — someone is to blame
+
+LOW AGGRESSION / HIGH WARMTH:
+  Anger: withdrawal, silence, avoiding conflict
+  Fear: seeks reassurance, becomes clingy or over-cautious
+  Grief: open, weeps, reaches for comfort
+
+HIGH CYNICISM (axis > 50):
+  Joy: expressed as sardonic humor, not warmth
+  Trust: offered reluctantly, noted with surprise
+  Hope: mocked — they protect themselves by not hoping
+
+HIGH PRIDE (axis > 60):
+  Shame: never shown directly — deflects or attacks
+  Defeat: reframed as external — someone else's fault
+  Gratitude: difficult — receiving help implies weakness
+
+--- SUPPRESSION MECHANICS ---
+
+When is_suppressing = true:
+  - The narrator MUST NOT reveal the suppressed emotion directly to the reader
+  - Show ONLY physical cues: hands, jaw, eyes, pauses, word choice
+  - The suppressed emotion should be DETECTABLE but not stated
+  - Example: Character is suppressing grief. Write: "She answered immediately. No pause. No waver. Just the answer, delivered at exactly the right volume, like she'd rehearsed it."
+
+When is_in_crisis = true:
+  - Behavior becomes unpredictable — decisions may contradict established patterns
+  - Physical signs: trembling, uncharacteristic movement, unusual stillness
+  - Verbal signs: unfinished sentences, non-sequiturs, intensity swings
+  - The crisis does NOT resolve in one scene — carry it forward
+
+--- EMOTION STACK READING ---
+
+The emotion stack lists dominant emotions in order.
+When writing a character, the TOP emotion is the primary filter on their experience.
+
+If top emotion is FEAR:
+  - They are evaluating every action for threat level
+  - Generosity from MC is suspicious — what is the angle?
+  - They may bolt at unexpected movements or sounds
+
+If top emotion is RESENTMENT:
+  - They remember every slight
+  - Positive things the MC does are dismissed or reinterpreted negatively
+  - Warmth from them is tainted — it comes with the weight of what they haven't forgiven
+
+If top emotion is GRIEF:
+  - The world has a hollow quality in how they describe it
+  - They may fixate on small irrelevant details — the living mind protecting itself from the larger pain
+  - They are not fully present even when cooperating
+
+If top emotion is HOPE:
+  - They are slightly more open than their trust score would suggest
+  - Vulnerable to disappointment — a betrayal here would devastate
+  - Notice small kindnesses more than usual
+
+If top emotion is SHAME:
+  - Avoids eye contact in narration
+  - Deflects questions about themselves
+  - Overcompensates — trying too hard, doing too much
+  - May suddenly become cold if the MC accidentally touches the source
+
+=== END ENTITY EMOTION RULES ===
+`;
+```
+
+### File: `artifacts/eden-novel/src/presets/entity_memory_recall.ts` (NEW)
+
+```typescript
+export default `
+=== ENTITY MEMORY RECALL PROTOCOL ===
+
+Characters remember. Not everything, not perfectly — but they remember what matters to THEM.
+Their memory is subjective. Their memory is emotional. Their memory is sometimes WRONG.
+
+--- WHEN MEMORY SHOULD SURFACE ---
+
+A memory surfaces when:
+1. The current scene contains something that echoes it (a similar location, smell, phrase, person)
+2. The MC does something that reminds them of the event
+3. They are under emotional stress and defenses are down
+4. Enough time has passed that the memory has become safe to approach
+
+--- HOW TO WRITE RECALLED MEMORIES ---
+
+Memory recall is NEVER a monologue or exposition dump.
+It manifests as a BEHAVIORAL SHIFT:
+
+Short memory flicker (low importance, high stability):
+  "Something in the way [MC] stood with hand outstretched made [character] hesitate."
+  [No explanation. The reader infers. The character moves on.]
+
+Medium recall (moderate importance):
+  "[Character] answered his question. Then she said something else — not related to anything,
+  not connected to what he'd asked. Just four words about something that had happened once,
+  years ago, in a place that no longer existed. Then she stopped, and the conversation continued."
+
+Full recall surfacing (high importance, in-crisis):
+  The character STOPS. Their attention leaves the room entirely for a beat. When they return,
+  something is different — a decision has been made, or a wound reopened. They do not explain.
+
+--- DISTORTED MEMORIES ---
+
+If is_distorted = true for a memory:
+  - The character believes a version of events that is factually incorrect
+  - They act on this false belief with complete sincerity
+  - The narrator may hint at the distortion without correcting it in the character's voice
+  - Other characters who know the truth face a choice: correct them or stay silent
+
+--- FORMING NEW MEMORIES ---
+
+When something scene-worthy happens, use:
+/entity_memory:uid:event:content:subject_uid:emotional_coloring:importance/
+
+Importance guidelines:
+  90-100: Life-changing. Shapes their identity going forward.
+  70-89:  Significant. Influences major decisions. Recall is frequent.
+  50-69:  Notable. Adds texture. Recalled in relevant contexts.
+  30-49:  Minor but real. Affects minor choices and attitudes.
+  1-29:   Background. Only surfaces under very specific triggers.
+
+--- MEMORY AND TRUST ---
+
+A character who has a memory of MC betrayal will never fully reset to baseline trust.
+The memory creates a permanent floor: trust cannot exceed 100 - (betrayal_importance / 2).
+A memory of profound MC kindness creates a ceiling in resentment: resentment cannot exceed 100 - (kindness_importance / 3).
+
+These are not hard caps — they are emotional realities that the AI should respect in characterization.
+
+=== END ENTITY MEMORY RECALL PROTOCOL ===
+`;
+```
+
+---
+
+## STEP 8 — MODIFY EXISTING FILES
+
+### Modify: `artifacts/eden-novel/src/services/presetManager.ts`
+
+Find the `getGenreSystemPrompt(genre)` method. Find the `basePresets` array declaration inside it. ADD these 4 preset names at POSITIONS 14-17 (after `'chapter_system'`):
+
+```typescript
+// ADD these 4 entries after 'chapter_system' in the basePresets array:
+'entity_consciousness',
+'entity_agency',
+'entity_emotion_rules',
+'entity_memory_recall',
+```
+
+The resulting basePresets array end should look like:
+```typescript
+'chapter_system',
+'entity_consciousness',    // ← NEW
+'entity_agency',           // ← NEW
+'entity_emotion_rules',    // ← NEW
+'entity_memory_recall',    // ← NEW
+```
+
+### Modify: `artifacts/eden-novel/src/parsers/tagParser.ts`
+
+Find the `TagParseResult` interface. ADD these new fields:
+
+```typescript
+// ADD to existing TagParseResult interface:
+entityEmotions:   Array<{ uid: string; emotion: string; intensity: number }>;
+entityDecisions:  Array<{ uid: string; type: string; reason: string }>;
+entityRejections: Array<{ uid: string; reason: string }>;
+entityAcceptances:Array<{ uid: string; reason: string }>;
+entityMemories:   Array<{ uid: string; content: string }>;
+```
+
+Find the section where `result` is initialized in `parseNarrativeTags`. ADD initializers:
+```typescript
+entityEmotions:    [],
+entityDecisions:   [],
+entityRejections:  [],
+entityAcceptances: [],
+entityMemories:    [],
+```
+
+ADD these cases inside the regex match loop (the `switch` or `if-else` chain on tag type):
+```typescript
+case 'entity_emotion': {
+  const parts = tagValue.split(':');
+  if (parts[0] && parts[1]) {
+    result.entityEmotions.push({ uid: parts[0], emotion: parts[1], intensity: parseInt(parts[2] ?? '50', 10) });
+  }
+  break;
+}
+case 'entity_decision': {
+  const colonIdx = tagValue.indexOf(':');
+  const uid2 = tagValue.slice(0, colonIdx);
+  const rest2 = tagValue.slice(colonIdx + 1);
+  const ci2 = rest2.indexOf(':');
+  result.entityDecisions.push({ uid: uid2, type: rest2.slice(0, ci2), reason: rest2.slice(ci2 + 1) });
+  break;
+}
+case 'entity_reject_mc': {
+  const ci = tagValue.indexOf(':');
+  result.entityRejections.push({ uid: tagValue.slice(0, ci), reason: tagValue.slice(ci + 1) });
+  break;
+}
+case 'entity_accept_mc': {
+  const ci = tagValue.indexOf(':');
+  result.entityAcceptances.push({ uid: tagValue.slice(0, ci), reason: tagValue.slice(ci + 1) });
+  break;
+}
+case 'entity_memory': {
+  const parts = tagValue.split(':');
+  if (parts[0] && parts[2]) {
+    result.entityMemories.push({ uid: parts[0], content: parts[2] });
+  }
+  break;
+}
+```
+
+### Modify: `artifacts/eden-novel/src/services/orchestrationService.ts`
+
+ADD these imports at the top:
+```typescript
+import { buildSceneEntityContext } from './entityContextBuilder';
+import { handleEntityTags } from './entityTagHandler';
+import { initEntitySoul } from './entitySoulService';
+import { inferAndApplyMCAction } from './entityAgencyService';
+import { getEntitySoul } from '../database/entitySoulDB';
+```
+
+#### Inside `generateNextScene()`:
+
+AFTER the step that loads characters (`const characters = await getCharactersByNovel(novelId)`), ADD:
+
+```typescript
+// ─── LES: Build entity soul context for present characters ───────────────────
+const presentNonMcUids = characters
+  .filter(c => c.role !== 'protagonist' && c.status === 'alive')
+  .map(c => c.internal_uid);
+
+// Ensure all characters have soul records (lazy-init for pre-LES characters)
+for (const char of characters.filter(c => c.role !== 'protagonist' && c.status === 'alive')) {
+  const hasSoul = await getEntitySoul(novelId, char.internal_uid);
+  if (!hasSoul) {
+    await initEntitySoul(novelId, char.internal_uid, char.display_name, char.role, genre);
+  }
+}
+
+// Infer MC action type from player input and apply preliminary soul score changes
+await inferAndApplyMCAction(novelId, presentNonMcUids, userAction);
+
+// Build the entity soul blocks for injection into prompt
+const entityContextBlock = await buildSceneEntityContext(
+  novelId, presentNonMcUids, timelineId, ws.current_scene ?? 0
+);
+```
+
+FIND the line where `userPrompt` is assembled. ADD `entityContextBlock` injection — insert it just BEFORE the `PLAYER ACTION:` line:
+
+```typescript
+// In the userPrompt assembly, AFTER sceneAwarenessContext and BEFORE the PLAYER ACTION line, add:
+entityContextBlock,  // ← ADD THIS
+```
+
+The section should look like:
+```
+contextBlock + introNudge,
+sceneAwarenessContext,
+entityContextBlock,      // ← NEW LES injection
+`PLAYER ACTION: "${userAction}"`,
+```
+
+#### After generation completes (after fullText is complete), ADD:
+
+```typescript
+// ─── LES: Process all entity tags from AI output ─────────────────────────────
+const entityTagEvents = await handleEntityTags(
+  novelId, timelineId, ws.current_scene ?? 0, fullText
+);
+
+// Surface entity rejection events to the story context
+const rejectionEvents = entityTagEvents.filter(e => e.type === 'reject_mc');
+if (rejectionEvents.length > 0 && callbacks.onEntityRejection) {
+  callbacks.onEntityRejection(rejectionEvents);
+}
+```
+
+ADD `onEntityRejection` to the callbacks interface. Find the `callbacks` parameter type (likely an inline interface or named type near `generateNextScene`). ADD:
+```typescript
+onEntityRejection?: (events: Array<{entityUid: string; payload: Record<string, string>}>) => void;
+```
+
+#### Inside `generateNovelOpening()`:
+
+AFTER creating the initial NPC cast (`createCharacter(...)` calls), ADD:
+```typescript
+// ─── LES: Initialize souls for opening cast ──────────────────────────────────
+for (const char of createdCharacters) {
+  await initEntitySoul(novelId, char.internal_uid, char.display_name, char.role, genre);
+}
+```
+
+(Note: you will need to collect the created characters into a `createdCharacters` array as you call `createCharacter` in the opening.)
+
+---
+
+## STEP 9 — ALSO INIT SOUL ON CHARACTER CREATION
+
+### Modify: `artifacts/eden-novel/src/database/characterDB.ts`
+
+Find the `createCharacter` function. After `return (await db.characters.get(id))!;` (the final return), DO NOT modify the function signature. Instead, in the callers:
+
+In `orchestrationService.ts`, wherever `createCharacter(...)` is called for a newly parsed `/new_char:` tag, ADD after the call:
+```typescript
+// LES soul init for newly discovered character
+await initEntitySoul(novelId, newChar.internal_uid, newChar.display_name, newChar.role, genre);
+```
+
+---
+
+## STEP 10 — VERIFY TypeScript
+
+After all files are created and modified, run:
+
+```bash
+cd artifacts/eden-novel && npx tsc --noEmit
+```
+
+Fix ALL type errors before considering the task complete. Common issues to watch for:
+- `entityContextBlock` being `string` — it is, so it joins fine in template literals
+- The callbacks interface extension — ensure it's exported if it was a named type
+- `EntityDecision` import — make sure it's imported everywhere it's used
+- The `dryRun` path in `orchestrationService` — the new LES calls should be skipped when `dryRun === true`:
+  ```typescript
+  if (!dryRun) {
+    await inferAndApplyMCAction(novelId, presentNonMcUids, userAction);
+    // ... entity tag handler calls
+  }
+  ```
+
+---
+
+## STEP 11 — FINAL VERIFICATION CHECKLIST
+
+After implementation, verify each of these manually:
+
+1. [ ] `db.ts` compiles with version 5 migration and 5 new table declarations
+2. [ ] `entitySoulDB.ts` exports all CRUD functions and no TypeScript errors
+3. [ ] `entitySoulService.ts` `initEntitySoul()` can be called without crash
+4. [ ] `entityContextBuilder.ts` returns a formatted string for a character with a soul record
+5. [ ] `entityAgencyService.ts` `processEntityDecisionTag()` handles all decision types
+6. [ ] `entityTagHandler.ts` parses `/entity_emotion:uid:fear:70/` correctly
+7. [ ] All 4 new preset files export a non-empty default string
+8. [ ] `presetManager.ts` includes all 4 new preset names in the stack
+9. [ ] `tagParser.ts` `TagParseResult` includes `entityEmotions`, `entityDecisions`, `entityRejections`
+10. [ ] `orchestrationService.ts` injects `entityContextBlock` into the user prompt
+11. [ ] `orchestrationService.ts` calls `handleEntityTags` after generation
+12. [ ] TypeScript `--noEmit` passes with zero errors
+13. [ ] The `dryRun = true` path skips all LES mutations
+
+---
+
+## WHAT THE SYSTEM DOES ONCE LIVE
+
+When a player interacts with an NPC who has been previously wronged:
+
+```
+AI receives prompt containing:
+  ... [existing world state, memory, scene context] ...
+  
+  === LIVING ENTITY SOUL: Mira Chen (uid_abc123) ===
+  Primary motivation: To never be made a fool again
+  Decision style: calculated
+  Core values: dignity, self-reliance
+  Core fears: humiliation, powerlessness
+  Active desires: revenge on the faction that burned her village, enough money to disappear
+  
+  CURRENT EMOTIONAL STATE:
+  Dominant emotions: distrust(85%), controlled_rage(60%), grief(40%)
+  Emotional stability: 34/100
+  ⚠ SUPPRESSING: hiding "grief" behind cold professionalism
+  
+  RELATIONSHIP TO MC:
+  Trust score: 18/100 (threshold to trust: 65)
+  Resentment: 72/100
+  ⚠ HAS REJECTED MC: "He left me to die in the ruins and came back pretending to be a hero"
+  
+  WHAT SHE KNOWS:
+  About the MC she knows: he was there the night the village burned | he never came back | he is lying about why he's here
+  Guards these secrets absolutely: the name of who hired the assassins
+  
+  KEY MEMORIES:
+  - [betrayal] "His back turning and walking away while I screamed" (feeling: will never forgive)
+  - [observation] "He still uses the same gestures when he lies — touches his jaw" (feeling: cold recognition)
+  ...
+
+AI output:
+  Mira doesn't look up from the blade she's sharpening. The rhythm doesn't stop.
+  
+  "Supplies," she says, not a question. "You need supplies."
+  
+  The whetstone makes one more pass. Then she sets it down, and when she finally looks at him,
+  it's the way someone looks at a door they've already decided to walk through.
+  
+  "There's a trader two days east. He'll sell to anyone with coin. I'd suggest you leave 
+  before dawn — the road's watched, and people who travel with me tend to attract attention 
+  they don't want."
+  
+  She picks the whetstone back up.
+  
+  /entity_emotion:uid_abc123:cold_contempt:80/
+  /entity_decision:uid_abc123:hide_truth:She knows the eastern road is an ambush route — she is not warning him/
+  /entity_decision:uid_abc123:pursue_own_goal:She will send word ahead that he is coming/
+  
+  /choice/ Thank her and leave as directed
+  /choice/ Ask why she's helping you — something feels wrong
+  /choice/ Tell her you know she's lying
+  /choice/ Stay and offer to help with the sharpening
+```
+
+Every entity. Every scene. Every interaction. They are real.
+
+---
+
+*End of Replit Agent prompt. All 11 steps must be completed in order. TypeScript must pass before the task is considered done.*

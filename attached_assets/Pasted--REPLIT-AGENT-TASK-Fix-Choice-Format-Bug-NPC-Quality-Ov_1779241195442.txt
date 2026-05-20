@@ -1,0 +1,520 @@
+# REPLIT AGENT TASK: Fix Choice Format Bug + NPC Quality Overhaul
+
+## EXACT PROBLEMS TO FIX
+
+### PROBLEM 1 — The choice roleplay text shows the label, not real dialogue
+**What's happening:**
+The player selects a choice and the MC bubble shows:
+  `"Ask what he meant by 'still here?'"`
+  
+**What it should show:**
+  `"What do you mean — I'm still here?"`
+
+The AI is writing the `-> "roleplay text"` part as a COPY of the choice label (a description)
+instead of ACTUAL WORDS the MC speaks out loud.
+
+### PROBLEM 2 — NPC loops on the same topic
+The "Distant Voice" NPC said variations of "still here" FOUR times in a row:
+  - "You're still here?"
+  - "Still here? You're the only one left..."
+  - (player responds)
+  - "You're not like the others. Still here after the first week..."
+  
+This is because there is no anti-repetition enforcement in the NPC output rules.
+
+### PROBLEM 3 — Opening choices are meta-descriptions, not real decisions
+Opening scene choices look like:
+  ✗ "Ask what he meant by 'still here?'"
+  ✗ "Demand to know the truth"
+  ✗ "Offer to help with something specific"
+
+They should look like actual words or actions:
+  ✓ "What do you mean — still here?"
+  ✓ "What happened during the first week?"
+  ✓ "I know how to secure a perimeter. What do you need?"
+
+---
+
+## FILES TO MODIFY (additions/replacements only — nothing deleted)
+
+### FILE 1: `artifacts/eden-novel/src/presets/base_narrator.ts`
+
+Find the section about choice generation rules (look for "CHOICE GENERATION RULES" or the section near the end with choice formatting).
+
+REPLACE whatever exists for choice rules with this COMPLETE block:
+
+```
+=== CHOICE FORMAT — ABSOLUTE MANDATORY RULES ===
+
+EVERY /choice/ line MUST follow this format:
+  /choice/ [6-14 word action description] -> "[EXACT WORDS the MC says OR exact physical action]"
+
+THE -> "text" PART IS WHAT THE PLAYER'S BUBBLE WILL SHOW ON SCREEN.
+IT MUST BE EITHER:
+  A) The literal words the MC speaks out loud: -> "What do you mean, still here?"
+  B) A vivid physical action in present tense:  -> "Steps forward, blocking his path."
+  C) An internal action made external:          -> "Says nothing. Holds eye contact."
+
+NEVER write the -> "text" as a description of the action:
+  ✗ WRONG: /choice/ Ask about first week -> "Ask what happened in the first week."
+  ✓ RIGHT:  /choice/ Ask about first week -> "What happened the first week? All of it."
+
+  ✗ WRONG: /choice/ Demand he explain himself -> "Demand to know the truth."
+  ✓ RIGHT:  /choice/ Demand he explain himself -> "Stop talking around it. What actually happened?"
+
+  ✗ WRONG: /choice/ Challenge his assessment -> "Challenge what he said about you."
+  ✓ RIGHT:  /choice/ Challenge his assessment -> "You don't know what I've seen."
+
+  ✗ WRONG: /choice/ Offer to help -> "Offer to help with something specific."
+  ✓ RIGHT:  /choice/ Offer to help -> "I can help. Tell me what you actually need."
+
+THE RULE IN ONE SENTENCE:
+  If the roleplay text could appear unchanged in a speech bubble and sound like
+  something a real person said or did — it is CORRECT.
+  If it sounds like a stage direction or a summary — it is WRONG. Rewrite it.
+
+ADDITIONAL CHOICE RULES:
+  • Minimum 8 choices per scene, target 10-12
+  • First choice on the list sets the emotional tone — make it specific and punchy
+  • Every choice must have a different energy (aggressive / warm / curious / quiet / strategic)
+  • At least 2 choices must feel risky to attempt
+  • At least 1 choice must be unexpectedly kind or vulnerable
+  • At least 1 choice must be cold or calculated
+  • At least 1 choice uses the physical environment
+  • NO choice should start with "Ask", "Tell", "Demand", "Offer" as the first word of roleplay text
+  • NO choice roleplay text should be more than 12 words
+  • choices are presented after ALL narrative bubbles, never before or mid-scene
+=== END CHOICE FORMAT RULES ===
+```
+
+---
+
+### FILE 2: `artifacts/eden-novel/src/presets/messenger_bubble_ui.ts`
+
+APPEND this block at the very end of the existing string (before the closing backtick):
+
+```
+=== CHOICE ROLEPLAY TEXT — DISPLAY RULES ===
+
+The text after -> in a /choice/ line is rendered VERBATIM as the player's chat bubble.
+This means it appears on screen exactly as written, in a blue right-aligned bubble.
+
+It must look like something Kain (or whatever the MC name is) actually said or did.
+The reader sees it and thinks: "yes, that is what my character just said."
+
+If it reads like a narrator describing an action — rewrite it as the action itself.
+If it reads like a summary — rewrite it as the actual words spoken.
+
+GOOD EXAMPLES (these look natural as a chat bubble):
+  -> "Three days."
+  -> "I've seen this city burn."
+  -> "What happened the first week?"
+  -> "Backs against the door. Now."
+  -> "You're wrong about me."
+  -> "I don't need you to believe me."
+
+BAD EXAMPLES (these look wrong as a chat bubble):
+  -> "Ask about the first week."              ← description, not speech
+  -> "Tell him you know the truth."           ← description, not speech  
+  -> "Offer to help with the perimeter."      ← description, not speech
+  -> "Demand he explain himself properly."    ← description, not speech
+=== END CHOICE DISPLAY RULES ===
+```
+
+---
+
+### FILE 3: `artifacts/eden-novel/src/presets/scene_awareness_engine.ts`
+
+Find "Section 5 — Choice Variety Forbidden Patterns" (or search for "FORBIDDEN PATTERNS" or "forbidden from").
+
+APPEND this block INSIDE that section, after the existing forbidden patterns:
+
+```
+=== NPC ANTI-REPETITION MANDATE ===
+
+RULE: A character may NOT repeat the same concept, phrase, or theme more than ONCE per scene.
+
+This includes:
+  • Returning to the same topic with different words ("still here" / "you're one of the few" / "others left")
+  • Repeating the same emotional beat (testing the MC the same way twice)
+  • Saying a version of the same thing in two consecutive bubbles
+
+WRONG (NPC looping):
+  Bubble 1: "You're still here? Thought you'd left after the first day."
+  Bubble 3: "Still here? You're the only one left up here at this hour."
+  Bubble 5: "You're not like the others. Still here after the first week."
+  → Three versions of the same observation. This feels robotic.
+
+RIGHT (NPC progressing):
+  Bubble 1: "You're still here? Thought you'd left after the first day."
+  Bubble 3: "You've got that look. Like you've seen it all before." [DIFFERENT observation]
+  Bubble 5: "The ones who stay usually want something. What is it?" [ADVANCING the interaction]
+  → Each bubble moves the relationship forward.
+
+RULE: After an NPC makes an observation about the MC, their NEXT bubble must either:
+  A) React to what the MC just said (acknowledge the player's response)
+  B) Reveal something new about themselves or the situation
+  C) Move the interaction to a different subject or phase
+
+RULE: An NPC must not make more than 2 unsolicited observations before asking the MC a direct question
+or going quiet and waiting. Real people do not monologue — they interact.
+
+RULE: If the MC pushes back, challenges, or corrects the NPC, the NPC must visibly register it.
+They cannot just continue as if the MC said nothing. The MC's words must change something —
+the NPC's tone, their next topic, their posture, their willingness to continue.
+=== END NPC ANTI-REPETITION MANDATE ===
+```
+
+---
+
+### FILE 4: `artifacts/eden-novel/src/presets/story_opening_rules.ts`
+
+FIND the existing file content. APPEND this entire block at the end of the string:
+
+```
+=== OPENING SCENE CHOICE QUALITY — SPECIAL RULES ===
+
+The opening scene is the first impression of the entire story.
+The choices offered after the opening must feel like REAL REACTIONS a person would have
+in this specific situation — not menu options in a video game.
+
+OPENING SCENE CHOICE RULES:
+
+1. The first choice on the list should be the most natural/urgent reaction the MC would have.
+   If an NPC says something confusing or provocative, the first choice should be
+   the immediate human response to THAT specific thing they said.
+
+2. Opening choices must be grounded in the exact dialogue that just happened.
+   If the NPC said "You're still here?" — choices must respond to THAT provocation:
+   ✓ "What do you mean, still here? I just woke up."
+   ✓ "Where would I go?"
+   ✓ "How long have you been watching me?"
+   ✗ "Demand to know the truth about the first week" (this skips the immediate exchange)
+
+3. The opening scene must end with AT LEAST 10 choices that span:
+   - Confusion/clarification (the MC doesn't know everything yet)
+   - Curiosity (genuine questions about this person and situation)
+   - Wariness (the MC assessing threat)
+   - Deflection (the MC not revealing what they know)
+   - Connection (the MC attempting to build rapport)
+   - Tension (the MC pushing back or challenging)
+   - Silence/action (non-verbal responses)
+   - Vulnerability (the MC showing something real)
+
+4. ABSOLUTE BAN on these opening choice formats:
+   ✗ Any choice whose roleplay text is a description: "Ask about X", "Tell him Y"
+   ✗ Any choice that requires the MC to know something not yet established
+   ✗ Any choice that sounds like a genre-game action menu
+   ✓ Every choice should sound like something a real person would say to a stranger
+     on a rooftop (or wherever the opening scene takes place)
+
+5. The NPC in the opening scene should NOT repeat any concept more than once.
+   Their job is to create intrigue, establish their personality, and give the MC
+   something genuine to react to — not to deliver exposition in loops.
+=== END OPENING SCENE CHOICE QUALITY RULES ===
+```
+
+---
+
+### FILE 5: `artifacts/eden-novel/src/presets/character_introduction_protocol.ts`
+
+FIND the section about dialogue quality or first interactions. APPEND:
+
+```
+=== NPC CONVERSATION DEPTH — MANDATORY ===
+
+When an NPC speaks multiple times in one scene, each bubble must be substantively different:
+
+BUBBLE PROGRESSION MODEL:
+  Bubble 1: Establish presence — who they are, what they want from this interaction
+  Bubble 2: React to what the MC said or did — actually acknowledge it
+  Bubble 3: Reveal something — about themselves, the situation, or the MC's mistake
+  Bubble 4: Create forward motion — either ask something, offer something, or challenge something
+
+NEVER two consecutive NPC bubbles that:
+  - Say the same thing with different words
+  - Return to a topic already covered
+  - Ignore what the MC just responded
+  - Deliver more unsolicited information without acknowledging the MC
+
+THE MC IS IN THE CONVERSATION TOO.
+If the MC spoke, the NPC heard them. The NPC's next words exist in response to that reality.
+Even if the NPC doesn't directly answer — their avoidance, deflection, or redirection
+must be visibly shaped by what the MC said.
+
+CHARACTER-SPECIFIC RESPONSE PATTERNS:
+  A guarded character does not answer questions directly — but they notice who is asking
+  A cynical character immediately looks for the angle — what does the MC want?
+  A tired character responds with less energy than their words suggest
+  A dangerous character treats every exchange as an evaluation they are conducting
+
+The NPC's speech pattern, vocabulary level, and deflection phrases
+(established in their behavioral fingerprint) must be present in EVERY bubble they speak.
+A rough-voiced survivor should not suddenly speak in complete elegant sentences.
+An educated antagonist should not drop precision under stress — precision IS their stress response.
+=== END NPC CONVERSATION DEPTH ===
+```
+
+---
+
+### FILE 6: `artifacts/eden-novel/src/services/orchestrationService.ts`
+
+Find the function `generateNovelOpening()`. Inside the user prompt assembly (the large string that gets sent to the AI), find where choices are mentioned or the format instructions are given.
+
+ADD this block IMMEDIATELY BEFORE the line that contains `"PLAYER ACTION:"` or the line that includes `userAction`:
+
+```typescript
+// INJECT THIS INTO THE USER PROMPT STRING (add it as a template literal section):
+const choiceFormatReminder = `
+CRITICAL REMINDER FOR THIS SCENE — CHOICE FORMAT:
+Every /choice/ line MUST use this format:
+  /choice/ [description] -> "[ACTUAL WORDS spoken or action taken]"
+
+The text after -> is shown VERBATIM as the player's speech bubble.
+It must sound like a real person speaking, not a description of what they do.
+
+CORRECT:  /choice/ Ask about first week -> "What happened in the first week? All of it."
+WRONG:    /choice/ Ask about first week -> "Ask what happened in the first week."
+
+CORRECT:  /choice/ Challenge his claim -> "You don't know what I've seen."
+WRONG:    /choice/ Challenge his claim -> "Challenge what he just said about you."
+
+Generate MINIMUM 10 choices. Each roleplay text is 2-12 words. Each is different in tone.
+NO choice roleplay text starts with "Ask", "Tell", "Demand", "Say", "Offer", or "Try".
+`;
+```
+
+Then find where the user prompt string is assembled — it will look something like:
+```typescript
+const userPrompt = [
+  timelineConstraint,
+  locationBlock,
+  // ... etc
+  `PLAYER ACTION: "${userAction}"`,
+```
+
+ADD `choiceFormatReminder,` to that array RIGHT BEFORE the `PLAYER ACTION` line:
+```typescript
+const userPrompt = [
+  timelineConstraint,
+  locationBlock,
+  // ... existing parts ...
+  choiceFormatReminder,    // ← ADD THIS LINE
+  `PLAYER ACTION: "${userAction}"`,
+```
+
+Do the same inside `generateNextScene()` — add `choiceFormatReminder` to the userPrompt assembly array right before `PLAYER ACTION`.
+
+---
+
+### FILE 7: `artifacts/eden-novel/src/screens/StoryScreen.tsx`
+
+Find the function `handleAction()` or `handleChoice()`. Find where the player bubble is created — it will be something like:
+```typescript
+// adds a user bubble
+dispatch({ type: 'ADD_BUBBLE', bubble: {
+  id: ...,
+  content: action,  // or: content: roleplayText ?? choiceLabel,
+  isUser: true,
+  ...
+}});
+```
+
+The player bubble content needs to be validated. If the content starts with verbs like "Ask", "Tell", "Demand", "Offer", "Say", "Try", "Investigate", "Check", "Notice", "Consider" — it is a meta-description, not real dialogue.
+
+ADD this validation function ABOVE `handleAction` (or wherever the player bubble dispatch happens):
+
+```typescript
+/**
+ * Validates that the player bubble text looks like actual speech/action,
+ * not a meta-description. If it looks like a description, wraps it
+ * with a note. This is a safety net — the real fix is in the presets.
+ */
+function sanitizePlayerBubbleText(text: string): string {
+  const metaVerbs = /^(Ask|Tell|Demand|Offer|Say|Try|Investigate|Check|Notice|Consider|Attempt|Challenge|Confront|Approach|Move|Walk|Look|Watch)\s/i;
+  if (metaVerbs.test(text.trim())) {
+    // Strip the leading meta-verb and convert to something more natural
+    // e.g. "Ask what he meant" → "What did you mean?" — but we can't auto-fix
+    // So just pass it through and let the preset fix prevent this at source
+    console.warn('[Eden] Player bubble may be a meta-description:', text);
+  }
+  return text;
+}
+```
+
+Then find the `ADD_BUBBLE` dispatch for the player bubble and wrap the content:
+```typescript
+content: sanitizePlayerBubbleText(roleplayText ?? action),
+```
+
+---
+
+### FILE 8 (NEW): `artifacts/eden-novel/src/presets/npc_conversation_intelligence.ts`
+
+CREATE this new file:
+
+```typescript
+export default `
+=== NPC CONVERSATION INTELLIGENCE — MANDATORY ===
+
+THIS REPLACES GENERIC NPC BEHAVIOR. EVERY NPC FOLLOWS THESE RULES.
+
+RULE 1 — NPCS RESPOND TO WHAT WAS ACTUALLY SAID
+If the MC said X, the NPC heard X. Their next words exist in a world where X was said.
+If the NPC ignores what the MC said and continues a monologue — this is wrong.
+Even deflection must visibly deflect from WHAT THE MC SAID, not from a generic prompt.
+
+WRONG:
+  MC: "You don't say 'it' — say the real word."
+  NPC: "You've got that look. Like you've seen it all before." [IGNORING THE MC]
+
+RIGHT:
+  MC: "You don't say 'it' — say the real word."
+  NPC: "Fine. I'll say it." [DIRECTLY RESPONDING TO THE CHALLENGE]
+
+RULE 2 — CONVERSATION HAS PHASES
+Phase 1 — Contact (1-2 NPC bubbles): Who is this person. What do they want.
+Phase 2 — Test (1-2 NPC bubbles): Probe the MC. Ask or evaluate. Not tell.
+Phase 3 — Reveal (1 NPC bubble): Give the MC something — information, challenge, warning, offer.
+Phase 4 — Decision (choices): The MC responds to what they've learned.
+
+NPCs do NOT stay in Phase 1 for the entire scene.
+NPCs do NOT repeat their Phase 1 observation after the MC has responded.
+
+RULE 3 — THE FIRST WEEK / FIRST DAY / NUMBERS ARE NOT HOOKS
+Phrases like "the first week", "the first day", "after three days", "the others left"
+are NOT conversation anchors — they are lore fragments the NPC mentions ONCE.
+An NPC who repeats this framing is a broken record, not a character.
+After saying something once, they move FORWARD.
+
+RULE 4 — NPC CURIOSITY IS SPECIFIC
+When an NPC is curious about the MC, they ask about SPECIFIC THINGS they noticed.
+Not: "You're different from the others."
+But: "Where'd you get that scar?" or "You moved like you expected the building to be empty."
+The specific question reveals the NPC's own perceptiveness and priorities.
+
+RULE 5 — SILENCE IS ALLOWED
+NPCs do not have to fill every beat with words.
+After the MC says something significant, an NPC may:
+  - Say nothing and just change their posture
+  - Give a look
+  - Respond with a single word
+  - Start to speak and then not
+These responses are MORE powerful than more words and should be used once per scene.
+
+RULE 6 — AN NPC'S SUBTEXT IS NOT THEIR TEXT
+What the NPC is THINKING is not what they say.
+If they think: "This person knows something dangerous" — they do NOT say that.
+They say: "You should be careful about what questions you ask out loud up here."
+The reader infers the subtext. The NPC never states it directly.
+
+RULE 7 — ADVANCING THE SCENE
+After every 2 NPC bubbles, the scene must have moved FORWARD.
+Forward means: the power dynamic shifted, information was exchanged, a decision was made, 
+a boundary was drawn, something was revealed, the setting changed, or the relationship changed.
+Scenes that circle the same subject for 4+ bubbles without forward motion are broken.
+=== END NPC CONVERSATION INTELLIGENCE ===
+`;
+```
+
+---
+
+### FILE 9: Add new preset to presetManager.ts
+
+In `artifacts/eden-novel/src/services/presetManager.ts`, find the `basePresets` array in `getGenreSystemPrompt()`.
+
+ADD `'npc_conversation_intelligence'` to the array at POSITION 3 (right after `'messenger_bubble_ui'`):
+
+```typescript
+const basePresets = [
+  'base_narrator',
+  'messenger_bubble_ui',
+  'npc_conversation_intelligence',   // ← ADD THIS (position 3)
+  'scene_awareness_engine',
+  // ... rest unchanged
+];
+```
+
+---
+
+## VERIFICATION STEPS
+
+After all changes, run:
+```bash
+cd artifacts/eden-novel && npx tsc --noEmit 2>&1 | head -30
+```
+
+TypeScript should report zero errors. The only new file is the preset which is a `.ts` with `export default string` — no types involved.
+
+---
+
+## WHAT THESE FIXES DO
+
+**Fix 1 (base_narrator.ts + messenger_bubble_ui.ts):**
+The AI will now understand that `-> "text"` is a speech bubble that appears on screen verbatim.
+It will write `-> "What do you mean, still here?"` instead of `-> "Ask what he meant by still here"`.
+The player's bubble will show real words, not descriptions.
+
+**Fix 2 (scene_awareness_engine.ts + npc_conversation_intelligence.ts):**
+The NPC "Distant Voice" will no longer loop on "still here" variants.
+Each NPC bubble must move the conversation forward.
+After the MC responds, the NPC must visibly acknowledge it.
+
+**Fix 3 (story_opening_rules.ts):**
+The opening scene choices will be grounded in the specific words just spoken,
+not generic action-menu options. The first choice will be the most natural immediate reaction.
+
+**Fix 4 (orchestrationService.ts injection):**
+Every single scene generation call will include a direct reminder about choice format.
+This is a belt-and-suspenders fix — even if the preset gets partially overridden by long context,
+the reminder at the bottom of the user prompt will catch it.
+
+**Fix 5 (character_introduction_protocol.ts):**
+NPC first-meeting conversations have explicit phase rules.
+The conversation will progress rather than loop.
+
+---
+
+## EXPECTED RESULT
+
+**Before:**
+```
+[Distant Voice]: You're still here? Thought you'd left after the first day.
+[MC choice]: "Ask what he meant by 'still here?'"
+[Distant Voice]: Still here? You're the only one left up here at this hour.
+[Distant Voice]: You've got that look. Like you've seen it all before.
+[MC choice]: "You don't say 'it' — say the real word."
+[Distant Voice]: You're not like the others. Still here after the first week.
+```
+
+**After:**
+```
+[Distant Voice]: You're still here? Thought you'd left after the first day.
+[Choices]:
+  1. "What do you mean — still here?"
+  2. "Where would I go?"
+  3. "How long have you been watching me sleep?"
+  4. "Who left?"
+  5. "You talk like you know something."
+  6. "The city looks normal."
+  7. [Stays silent. Stares back.]
+  8. "What do you want?"
+  [+4 more choices]
+
+[MC selects #1: "What do you mean — still here?"]
+[MC bubble shows]: "What do you mean — still here?"
+
+[Distant Voice]: Most people don't last a night up here after they remember.
+[Distant Voice — reacting to MC's challenge]: That first sentence. You said it without flinching.
+                                               That's either experience or dissociation.
+
+[New choices grounded in what was just said]:
+  1. "I've been here before."
+  2. "What do people usually do when they remember?"
+  3. "Experience. What does dissociation get you up here?"
+  ...
+```
+
+The conversation advances. The NPC reacts. The choices are real words.
+The MC bubble shows what Kain actually said.
+```

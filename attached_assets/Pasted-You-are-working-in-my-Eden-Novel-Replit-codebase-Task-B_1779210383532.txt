@@ -1,0 +1,124 @@
+You are working in my Eden Novel Replit codebase.
+
+Task:
+Build a local image-trigger system that shows an existing background image from the assets folder under the narration when the story mentions a location. Do NOT generate new images. Do NOT call any image API. Use only the already existing files inside the local /assets directory.
+
+Important:
+The system must read the story text and decide which image to show based on the narration or story tags. Example: if the narration says “you wake up in the school,” the UI must show a school image below that narration bubble. If later the narration changes to another place, the scene image must update to the new matching image.
+
+Use the current folder structure exactly.
+
+Main folders and subfolders:
+assets/school/classroom
+assets/school/hallway
+assets/school/cafeteria
+assets/school/rooftop
+assets/school/science_lab
+assets/school/library
+assets/school/locker_room
+assets/school/bathroom
+assets/school/stairwell
+assets/school/gymnasium
+
+assets/road/abandoned_highway
+assets/road/traffic_jam
+assets/road/military_blockade
+assets/road/rainy_street
+assets/road/foggy_road
+assets/road/collapsed_bridge
+assets/road/tunnel
+assets/road/gas_station_road
+assets/road/evacuation_route
+assets/road/overgrown_street
+
+assets/grocery/abandoned_store
+assets/grocery/full_stock_store
+assets/grocery/looted_aisles
+assets/grocery/freezer_section
+assets/grocery/cashier_area
+assets/grocery/storage_room
+assets/grocery/parking_lot
+assets/grocery/emergency_supply_corner
+assets/grocery/shattered_entrance
+assets/grocery/dark_backroom
+
+assets/room/survivor_room
+assets/room/abandoned_room
+assets/room/quarantine_room
+assets/room/generator_room
+assets/room/bloody_room
+assets/room/emergency_red_room
+assets/room/candle_lit_room
+assets/room/barricaded_room
+assets/room/flooded_room
+assets/room/infected_room
+
+assets/house/living_room
+assets/house/kitchen
+assets/house/bedroom
+assets/house/bathroom
+assets/house/basement
+assets/house/attic
+assets/house/garage
+assets/house/backyard
+assets/house/barricaded_house
+assets/house/collapsed_house
+
+Image file rule:
+Each subfolder may contain one PNG or multiple PNGs. Some folders may have the PNG directly inside the folder. The resolver must search recursively and pick the first valid PNG if there is only one, or pick a stable deterministic image if multiple PNGs exist. The same location should keep the same image until the location changes.
+
+Trigger rules:
+1. Use explicit story tags first if the story engine already emits them.
+2. If there is no tag, inspect the narration text.
+3. If still unclear, use the current world state or current location.
+4. Match by normalized lowercase text.
+5. Support synonyms and simple location words.
+
+Matching examples:
+- “school”, “classroom”, “hallway”, “cafeteria”, “rooftop”, “library”, “locker room”, “bathroom”, “stairwell”, “gym”
+- “road”, “highway”, “bridge”, “tunnel”, “gas station”, “rainy street”, “foggy road”
+- “grocery”, “store”, “supermarket”, “aisles”, “cashier”, “storage room”, “parking lot”
+- “room”, “survivor room”, “quarantine room”, “generator room”, “bloody room”, “emergency red room”
+- “house”, “living room”, “kitchen”, “bedroom”, “basement”, “attic”, “garage”, “backyard”
+
+Default fallback subfolders:
+school -> hallway
+road -> abandoned_highway
+grocery -> abandoned_store
+room -> survivor_room
+house -> living_room
+
+What to implement:
+- A location resolver function
+- A stable image picker for the folder
+- A scene image component
+- A cached image state so the UI does not reload unnecessarily
+- A fallback when no image is found
+- A scene update rule so the image changes only when the active location changes
+
+Where to hook it:
+- Find the component that renders narration bubbles
+- Find the story parsing/tag handling flow
+- Add the image display directly under the relevant narration bubble or scene block
+- Do not break existing choices, bubbles, or story generation
+
+Expected behavior:
+- If narration says “You wake up in the school,” show a school image below that narration.
+- If narration says “Inside the classroom,” show the school/classroom image.
+- If narration says “The group runs to the grocery store,” show a grocery image.
+- If narration says “We hide in the room,” show a room image.
+- If narration says “We return home,” show a house image.
+- If the location changes later, swap the image cleanly.
+
+Constraints:
+- Use only existing local files
+- No image generation
+- No network image fetch
+- No AI image API
+- Keep the code maintainable and easy to expand later
+
+Output I want:
+- The files changed
+- The functions added
+- The final code ready to run
+- A short note explaining how the trigger works

@@ -1,0 +1,177 @@
+IMPORTANT:
+The Eden Novel narrator backend is currently failing with HTTP 500 errors during voice preview generation.
+
+DO NOT rewrite the narrator architecture.
+
+The architecture is already correct:
+
+Frontend
+↓
+POST /api/tts/preview
+↓
+backend narrator service
+↓
+edge-tts generates MP3
+↓
+returns audioBase64
+↓
+frontend internal playback
+
+The issue is specifically inside the backend implementation.
+
+=========================================================
+CURRENT ERROR
+=============
+
+Browser console:
+
+```txt id="r8x5pv"
+Failed to load resource: the server responded with a status of 500 (Internal Server Error)
+
+companionNarratorService.ts:164
+
+POST
+https://b138bc2a-01c7-4845-96e2-59ba88d09d14-00-2k5thri548q9w.sisko.replit.dev/api/tts/preview
+500 (Internal Server Error)
+```
+
+=========================================================
+MOST LIKELY CAUSES
+==================
+
+Possible backend failures:
+
+* incorrect edge-tts package usage
+* wrong import syntax
+* unsupported edge-tts API usage
+* temp mp3 generation failure
+* Replit filesystem temp path issue
+* failed MP3 cleanup
+* invalid voice IDs
+* missing dependency
+* backend runtime mismatch
+* base64 conversion failure
+* async edge-tts execution crash
+
+=========================================================
+IMPORTANT CONTEXT
+=================
+
+The ORIGINAL WORKING prototype was Python-based.
+
+This prototype worked correctly:
+
+```python id="f6v2km"
+import edge_tts
+import asyncio
+import tempfile
+
+temp_path = tempfile.mktemp(".mp3")
+
+async def generate_voice():
+
+    communicate = edge_tts.Communicate(
+        text=text,
+        voice=voice
+    )
+
+    await communicate.save(temp_path)
+
+asyncio.run(generate_voice())
+```
+
+The current backend implementation must behave equivalently.
+
+=========================================================
+FIX TASKS
+=========
+
+1. Inspect backend runtime logs carefully.
+
+2. Find the EXACT exception causing the HTTP 500.
+
+3. Add temporary debug logs for:
+
+* request body
+* selected voice
+* temp file path
+* edge-tts execution
+* MP3 generation
+* base64 conversion
+* response sending
+* cleanup phase
+
+4. Verify edge-tts is installed correctly.
+
+5. Verify the import syntax matches the installed package version.
+
+6. Verify temp MP3 generation works correctly on Replit runtime.
+
+7. Verify generated MP3 files are readable before conversion.
+
+8. Verify cleanup does not execute before file reading finishes.
+
+=========================================================
+IMPORTANT VOICES
+================
+
+These MUST work:
+
+* en-US-AriaNeural
+* en-US-GuyNeural
+* en-US-JennyNeural
+* en-US-DavisNeural
+* en-GB-RyanNeural
+* en-GB-SoniaNeural
+
+=========================================================
+EXPECTED ENDPOINT BEHAVIOR
+==========================
+
+POST /api/tts/preview
+
+Accept:
+
+```json id="x9w1qs"
+{
+  "voice": "en-US-AriaNeural"
+}
+```
+
+Return:
+
+```json id="n5t7vd"
+{
+  "audioBase64": "..."
+}
+```
+
+=========================================================
+IMPORTANT PREVIEW REQUIREMENTS
+==============================
+
+Preview system MUST:
+
+* generate real MP3 audio
+* bypass narrator queue
+* interrupt previous preview
+* never enter narrator history
+* never affect active narration queue
+* play inside the app only
+* NOT open external players
+
+=========================================================
+IMPORTANT
+=========
+
+Do NOT:
+
+* remove edge-tts
+* rewrite narrator queue
+* replace narrator architecture
+* revert to browser speech synthesis
+* reintroduce Web Speech API
+
+Only fix the backend 500 error and make narrator preview generation fully operational.
+
+Run full typecheck after completion.

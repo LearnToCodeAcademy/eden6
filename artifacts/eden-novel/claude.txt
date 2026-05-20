@@ -1,0 +1,1872 @@
+# EDEN NOVEL — COMPLETE SYSTEM GUIDE FOR CLAUDE CODE AI
+# Generated: May 2026 | Based on full codebase scan
+# Purpose: Give Claude Code complete architectural understanding before any task
+
+===============================================================================
+SECTION 0: READ THIS FIRST
+===============================================================================
+
+Eden Novel is a 100% browser-side React app. There is NO server-side database.
+ALL persistence happens in the browser's IndexedDB via Dexie.js.
+ALL AI calls go directly from the browser to AI provider APIs (CORS permitting).
+The ONLY backend component is a tiny Python TTS proxy (tts-microservice/main.py)
+for Amazon Nova Sonic text-to-speech, accessed via Vite proxy at /nova/tts.
+
+This means:
+- Never add a server-side DB (Postgres, MongoDB, etc.) to story data
+- Never build a REST API for story content
+- Never store story state in React state without also persisting to IndexedDB
+- Treat IndexedDB (via Dexie) as the single source of truth for EVERYTHING
+
+===============================================================================
+SECTION 1: TECH STACK
+===============================================================================
+
+RUNTIME
+  Node.js 24 (via Replit Nix)
+  pnpm workspaces (monorepo)
+
+FRONTEND (artifacts/eden-novel/)
+  React 19                    — UI framework
+  Vite 7                      — build tool + dev server
+  TypeScript 5.9 (strict)     — all code is fully typed, strict mode on
+  Tailwind CSS v4             — styling (PostCSS-based, not JIT config file)
+  Framer Motion               — animations (AnimatePresence, motion.div)
+  Wouter                      — lightweight client-side routing (NOT React Router)
+  Dexie.js                    — IndexedDB ORM (the database layer)
+  Lucide React                — icons (ArrowLeft, Play, Users, etc.)
+
+WORKSPACE LAYOUT
+  /artifacts/eden-novel/      — the main app (this guide covers this package)
+  /artifacts/api-server/      — Express API server for optional MongoDB cloud backup
+  /artifacts/mockup-sandbox/  — Vite dev server for Canvas component previews
+  /lib/                       — shared TypeScript lib packages (api-zod, db, etc.)
+  /tts-microservice/          — Python FastAPI proxy for Amazon Nova Sonic TTS
+  /pnpm-workspace.yaml        — defines workspace packages
+
+COMMANDS
+  pnpm --filter @workspace/eden-novel run dev     — start the Eden Novel app
+  pnpm run typecheck                               — typecheck all packages
+  pnpm run build                                   — build all packages
+
+PORTS
+  5000   — Eden Novel Vite dev server (set via PORT env var)
+  8000   — TTS microservice (tts-microservice/main.py)
+  8080   — API server (optional cloud backup)
+
+ENVIRONMENT VARIABLES (in Replit Secrets, not .env files)
+  VITE_GROK_API_KEY        — optional Grok key (stored in Vite env at build time)
+  VITE_GEMINI_API_KEY      — optional Gemini key
+  VITE_OPENAI_API_KEY      — optional OpenAI key
+  VITE_CLAUDE_API_KEY      — optional Claude key
+  VITE_DEEPSEEK_API_KEY    — optional DeepSeek key
+  VITE_BEDROCK_API_KEY     — optional Bedrock/Nova key
+  VITE_HF_TOKEN            — optional HuggingFace token
+  All of the above can ALSO be stored by the user in localStorage at runtime.
+  localStorage always takes priority over env vars.
+
+===============================================================================
+SECTION 2: COMPLETE FILE STRUCTURE
+===============================================================================
+
+artifacts/eden-novel/
+├── index.html                      — Vite entry HTML
+├── vite.config.ts                  — Vite config: PORT, BASE_PATH env vars, /nova proxy
+├── tsconfig.json                   — TypeScript project config (extends ../../tsconfig.base.json)
+├── package.json                    — package deps: react, dexie, framer-motion, wouter, etc.
+├── .replit-artifact/artifact.toml  — PORT=18436, BASE_PATH=/ (artifact metadata)
+├── public/                         — static assets (portraits/, audio/, environments/)
+│   └── portraits/{genre}/{role}/   — user-provided character portrait images
+└── src/
+    ├── main.tsx                    — ReactDOM.createRoot entry point
+    ├── App.tsx                     — Root: all providers + GuardedRoutes + Wouter routing
+    ├── index.css                   — Global styles: Tailwind imports, .no-scrollbar, safe areas
+    │
+    ├── assets/                     — Bundled scene images (imported via import.meta.glob)
+    │   ├── school/                 — 10 sub-folders (cafeteria, classroom, hallway, etc.)
+    │   ├── road/                   — 10 sub-folders (highway, foggy_road, tunnel, etc.)
+    │   ├── grocery/                — 10 sub-folders (looted_aisles, storage_room, etc.)
+    │   ├── room/                   — 10 sub-folders (bloody_room, quarantine_room, etc.)
+    │   └── house/                  — 10 sub-folders (basement, bedroom, garage, etc.)
+    │       (each sub-folder has exactly ONE image named after the folder)
+    │
+    ├── context/                    — React context providers
+    │   ├── AppContext.tsx           — App settings (theme, bubbleDelay, maxTokens, temp)
+    │   ├── AuthContext.tsx          — Google Auth state (optional sign-in)
+    │   ├── ModelContext.tsx         — AI provider/model reactive bridge to modelService
+    │   ├── StoryContext.tsx         — Active story state: bubbles, choices, pilot, generating
+    │   └── ProgressionContext.tsx   — RPG stats/skills cache; must call reload() explicitly
+    │
+    ├── core/                       — Pure config/utility modules (no React)
+    │   ├── constants.ts            — GENRES[], RECOMMENDED_MODELS[], RANK_NAMES{}, BUBBLE_COLORS[]
+    │   ├── genreSkillPaths.ts      — Skill path trees per genre
+    │   ├── genreStartingLocations.ts — Default starting location string per genre
+    │   ├── genreStartingSkills.ts  — 8 starting skills per genre + MC_TRAITS definitions
+    │   ├── genreStats.ts           — 7 stat names per genre + SKILL_FALLBACKS per genre
+    │   └── utils.ts                — generateId(), formatDate(), truncate(), etc.
+    │
+    ├── database/                   — IndexedDB access layer (Dexie wrappers)
+    │   ├── db.ts                   — EdenNovelDB class + ALL TypeScript interfaces + schema versions
+    │   ├── novelDB.ts              — CRUD: novels, world_state tables
+    │   ├── characterDB.ts          — CRUD: characters, character_relationships tables
+    │   ├── chapterDB.ts            — CRUD: chapters table
+    │   ├── sceneDB.ts              — CRUD: scenes table (raw AI output archives)
+    │   ├── progressionDB.ts        — CRUD: progression_data, skill_registry tables
+    │   ├── memoryDB.ts             — CRUD: memories table
+    │   ├── inventoryDB.ts          — CRUD: inventory table
+    │   ├── entitySoulDB.ts         — CRUD: entity_souls, entity_emotions, entity_memories, entity_knowledge, entity_decisions tables
+    │   └── entityDeepDB.ts         — CRUD: entity_world_models, entity_goal_hierarchy, entity_fingerprints, entity_rel_graph tables
+    │
+    ├── docs/
+    │   └── how.md                  — Internal developer notes
+    │
+    ├── hooks/
+    │   ├── use-mobile.tsx          — useIsMobile() — window width < 768px detection
+    │   └── use-toast.ts            — toast notification hook (wraps Sonner)
+    │
+    ├── overlays/                   — Full-screen modal layers (rendered on top of StoryScreen)
+    │   ├── LevelUpOverlay.tsx      — Level-up celebration + stat allocation UI
+    │   └── SkillTreeOverlay.tsx    — Visual skill tree browser
+    │
+    ├── pages/
+    │   └── not-found.tsx           — 404 page
+    │
+    ├── panels/                     — Bottom-sheet slide-up panels (inside StoryScreen)
+    │   ├── AskEdenPanel.tsx        — "Ask Eden" AI story guide Q&A
+    │   ├── CharacterPanel.tsx      — All characters list with portraits + stats
+    │   ├── InventoryPanel.tsx      — MC inventory + currency
+    │   ├── StatusPanel.tsx         — MC level/rank/stats display
+    │   └── WorldPanel.tsx          — World state: location, arc, weather, events
+    │
+    ├── parsers/
+    │   └── tagParser.ts            — THE central tag parser for all AI output
+    │
+    ├── presets/                    — AI prompt building blocks (~60 files, all export default string)
+    │   ├── base_narrator.ts        — Core narrator rules, choice format rules
+    │   ├── messenger_bubble_ui.ts  — How output maps to chat bubble UI
+    │   ├── npc_conversation_intelligence.ts — 7 NPC conversation quality rules
+    │   ├── scene_awareness_engine.ts — World-aware scene generation rules
+    │   ├── world_state_persistence.ts — How AI tracks and updates world state
+    │   ├── character_introduction_protocol.ts — NPC introduction rules
+    │   ├── character_metadata_expansion.ts — Character depth and soul rules
+    │   ├── leveling_system.ts      — RPG leveling, rank, stat progression rules
+    │   ├── mc_traits_system.ts     — How MC personality traits affect narration
+    │   ├── story_seed_integration.ts — How the player's story hook shapes narrative
+    │   ├── story_opening_rules.ts  — Opening scene specific rules (10+ choices, no menu options)
+    │   ├── starting_location.ts    — Location initialization rules
+    │   ├── chapter_system.ts       — Chapter structure and auto-chapter rules
+    │   ├── novel_opening_engine.ts — Opening scene system prompt builder (not a plain preset, exports a function)
+    │   ├── pilot_autopilot_decision.ts — Pilot mode AI decision making rules
+    │   ├── ask_eden_core.ts        — Ask Eden personality and behavior
+    │   ├── ask_eden_system_explainer.ts — What Ask Eden knows about the game systems
+    │   ├── chapter_generation.ts   — Chapter title/summary generation rules
+    │   ├── chapter_summary.ts      — Chapter summary format rules
+    │   ├── ai_skill_generation.ts  — How AI generates RPG skills on level-up
+    │   ├── grok_content_policy.ts  — Grok-specific content policy (appended only for Grok)
+    │   ├── entity_consciousness.ts  — LES: entity self-awareness rules
+    │   ├── entity_agency.ts         — LES: entity independent decision making
+    │   ├── entity_emotion_rules.ts  — LES: entity emotional state tracking
+    │   ├── entity_memory_recall.ts  — LES: entity memory and recall behavior
+    │   ├── entity_deep_knowledge.ts — LES: entity knowledge base
+    │   ├── entity_world_model.ts    — LES: entity's model of the world
+    │   ├── entity_social_intelligence.ts — LES: entity social dynamics
+    │   ├── entity_choice_explosion.ts — LES: rich choice generation from entity perspective
+    │   ├── entity_behavioral_fingerprint.ts — LES: entity speech patterns, quirks
+    │   ├── entity_relationship_web.ts — LES: entity relationship tracking
+    │   ├── {genre}_genre.ts         — 20 genre files (zombie, school, fantasy, isekai, etc.)
+    │   ├── {genre}_progression.ts   — 20 genre progression files (rank names, stat themes)
+    │   ├── cultivation_genre.ts / cultivation_progression.ts
+    │   ├── zombie_genre.ts / zombie_progression.ts
+    │   ├── school_genre.ts / school_progression.ts
+    │   ├── (... 17 more genre pairs)
+    │   └── types.ts                — PresetName type union
+    │
+    ├── screens/                    — Full-screen routes (10 screens)
+    │   ├── ProviderSelectionScreen.tsx — Choose AI provider (8 options)
+    │   ├── ApiKeySetupScreen.tsx    — Enter API key for chosen provider
+    │   ├── HFTokenScreen.tsx        — HuggingFace token entry
+    │   ├── ModelSelectionScreen.tsx — HuggingFace model browser/selector
+    │   ├── NovelSelectionScreen.tsx — Library of created novels
+    │   ├── GenrePickerScreen.tsx    — 20-genre picker + novel creation form
+    │   ├── StoryScreen.tsx          — THE main game screen (850+ lines, core of the app)
+    │   ├── SettingsScreen.tsx       — App settings + Bedrock model picker
+    │   ├── ChapterHistoryScreen.tsx — Read past chapters
+    │   ├── TimelineBranchScreen.tsx — Timeline branch explorer
+    │   └── LoginScreen.tsx          — Google sign-in (optional)
+    │
+    └── services/                   — Business logic (plain TypeScript, no React)
+        ├── modelService.ts         — AI provider abstraction (8 providers, streaming)
+        ├── bedrockService.ts       — Amazon Bedrock Mantle streaming client (35 models)
+        ├── presetManager.ts        — Loads + stacks preset files into system prompts
+        ├── orchestrationService.ts — THE BRAIN: coordinates AI gen + tag handling + DB writes
+        ├── worldStateService.ts    — WorldStateData typed wrapper for world_state table
+        ├── memoryService.ts        — Memory record/recall for narrative continuity
+        ├── chapterService.ts       — Chapter title/summary generation + chapter close
+        ├── progressionService.ts   — RPG level-up, stat allocation, skill generation
+        ├── novelService.ts         — High-level novel CRUD (creates novel + MC + inventory + progression in one call)
+        ├── pilotService.ts         — Pilot Mode (AI autopilot) decision making
+        ├── askEdenService.ts       — "Ask Eden" story guide AI call
+        ├── grokContextBuilder.ts   — Builds full IndexedDB context string for large-context providers
+        ├── portraitService.ts      — Character initials + portrait color assignment
+        ├── validationService.ts    — Guards against cross-genre contamination
+        ├── sceneImageService.ts    — Resolves local scene images from location text or tag
+        ├── novaSonicService.ts     — Nova Sonic TTS frontend client (PCM decode + audio queue)
+        ├── voiceAssignmentService.ts — Assigns TTS voice per character (hash-based, consistent)
+        ├── audioService.ts         — Ambient/music/SFX audio playback service
+        ├── audioOrchestrator.ts    — Coordinates multiple audio tracks per scene
+        ├── companionNarratorService.ts — Companion narrator speech service
+        ├── environmentImageService.ts — Resolves environment images (deprecated path, use sceneImageService)
+        ├── minigameService.ts      — Detects when to trigger minigames + result handling
+        ├── predictiveEngine.ts     — Predicts next scene elements for pre-loading
+        ├── mongoSync.ts            — Cloud backup: syncs IndexedDB → MongoDB via API server
+        │
+        └── (Living Entity System services — LES)
+            ├── entitySoulService.ts        — Creates/reads EntitySoul records
+            ├── entityAgencyService.ts      — Autonomous entity action inference
+            ├── entityAwarenessEngine.ts    — Entity situational awareness building
+            ├── entityBehaviorService.ts    — Entity behavioral pattern application
+            ├── entityChoiceExpander.ts     — Expands choices with entity-driven options
+            ├── entityContextBuilder.ts     — Builds entity context block for AI prompts
+            ├── entityDeepContextBuilder.ts — Builds deep entity context (LES v2)
+            ├── entityEvolutionService.ts   — Entity personality evolution over time
+            ├── entityGoalService.ts        — Entity goal hierarchy management
+            ├── entityRelationshipGraph.ts  — Entity relationship scoring
+            ├── entityRumorNetwork.ts       — Entities witnessing and gossiping about events
+            ├── entitySocialEngine.ts       — Social dynamics calculation
+            ├── entityTagHandler.ts         — Handles /entity_emotion:/, /entity_decision:/ tags
+            ├── entityThreatAssessor.ts     — Entity threat evaluation
+            └── entityWorldModelService.ts  — Entity's internal world model updates
+
+===============================================================================
+SECTION 3: DATABASE SCHEMA (IndexedDB via Dexie — db.ts)
+===============================================================================
+
+Database name: "EdenNovelDB"
+Current version: 6
+All data is LOCAL — IndexedDB in the user's browser.
+
+VERSION HISTORY:
+  v1 — Initial 13 tables
+  v2 — novels.mc_traits_json, novels.starting_skills_json, novels.action_count
+  v3 — characters.current_location, characters.has_introduced_self
+  v4 — novels.starting_location
+  v5 — LES tables: entity_souls, entity_emotions, entity_memories, entity_knowledge, entity_decisions
+  v6 — LES v2 tables: entity_world_models, entity_goal_hierarchy, entity_fingerprints, entity_rel_graph
+
+TABLE LIST (19 tables):
+
+1. novels
+   Primary: ++id
+   Indexes: title, genre, created_at, last_played_at, active_timeline_id
+   Fields: id, title, genre, created_at, last_played_at, active_timeline_id,
+           mc_portrait_path, total_chapters, story_seed, mc_name, world_name,
+           mc_traits_json (JSON string), starting_skills_json (JSON array string),
+           action_count (int, resets each chapter), starting_location (string)
+
+2. chapters
+   Primary: ++id
+   Indexes: novel_id, timeline_id, chapter_number
+   Fields: id, novel_id, timeline_id, chapter_number, title, summary,
+           created_at, character_snapshot_json, world_snapshot_json
+
+3. scenes
+   Primary: ++id
+   Indexes: chapter_id, novel_id, timeline_id
+   Fields: id, chapter_id, novel_id, timeline_id, scene_number,
+           raw_output (full AI text), parsed_bubbles_json, interaction_mode,
+           metadata_json, created_at
+
+4. characters
+   Primary: ++id
+   Indexes: novel_id, internal_uid, display_name, status, role
+   Fields: id, novel_id, internal_uid (UUID), display_name, portrait_path,
+           bubble_color (hex), status, gender, role, metadata_json,
+           first_appeared_chapter, current_location, has_introduced_self (bool)
+
+5. character_relationships
+   Primary: ++id
+   Indexes: novel_id, character_a_uid, character_b_uid
+   Fields: id, novel_id, character_a_uid, character_b_uid, relationship_type,
+           value (0-100), description, updated_at
+
+6. world_state
+   Primary: ++id
+   Unique index: &novel_id (one row per novel)
+   Fields: id, novel_id, state_json (see WorldStateData below), updated_at
+
+7. progression_data
+   Primary: ++id
+   Indexes: novel_id, character_uid
+   Fields: id, novel_id, character_uid, level, rank, stats_json,
+           unspent_points, active_path, paths_json, updated_at
+
+8. skill_registry
+   Primary: ++id
+   Indexes: novel_id, character_uid, skill_name, rarity
+   Fields: id, novel_id, character_uid, skill_name, skill_description,
+           skill_effects_json, rarity, evolution_hint, is_active, unlocked_at
+
+9. skill_tree_nodes
+   Primary: ++id
+   Indexes: novel_id, character_uid, node_name, path_name
+   Fields: id, novel_id, character_uid, node_name, parent_node_id,
+           path_name, is_unlocked, is_hidden, required_level, genre
+
+10. timelines
+    Primary: ++id
+    Indexes: novel_id, parent_timeline_id
+    Fields: id, novel_id, parent_timeline_id, branch_point_chapter,
+            branch_label, created_at, is_active
+
+11. memories
+    Primary: ++id
+    Indexes: novel_id, timeline_id, importance_score
+    Fields: id, novel_id, timeline_id, content, relevance_tags,
+            importance_score (0-100), archived_at
+
+12. inventory
+    Primary: ++id
+    Indexes: novel_id, character_uid
+    Fields: id, novel_id, character_uid, items_json, currency,
+            currency_label, updated_at
+
+13. presets_registry
+    Primary: ++id
+    Indexes: preset_name, category, is_loaded
+    Fields: id, preset_name, preset_path, category, version, is_loaded, loaded_at
+
+14. entity_souls (LES v1 — added in db version 5)
+    Primary: ++id
+    Indexes: novel_id, entity_uid, entity_type, acceptance_state
+    Fields: id, novel_id, entity_uid, display_name, entity_type,
+            core_values_json, core_fears_json, desires_json, trauma_markers_json,
+            personality_axes_json, trust_threshold, respect_threshold, breaking_point,
+            mc_trust_score, mc_respect_score, mc_affection_score, mc_resentment_score,
+            has_rejected_mc, rejection_reason,
+            acceptance_state ('stranger'|'suspicious'|'cautious'|'neutral'|'warm'|'bonded'|'devoted'|'hostile'|'broken'),
+            current_goal, current_secret, current_suspicion, loyalty_target_uid,
+            primary_motivation, decision_style, conflict_style,
+            will_betray_mc_if, will_protect_mc_if, created_at, updated_at
+
+15. entity_emotions (LES v1)
+    Primary: ++id
+    Indexes: novel_id, entity_uid, timeline_id, current_scene
+    Fields: id, novel_id, entity_uid, timeline_id, emotion_stack_json,
+            overall_valence, emotional_stability, trust_toward_mc, arousal_level,
+            current_scene, last_trigger, last_trigger_scene,
+            is_suppressing, suppressed_emotion, is_in_crisis, updated_at
+
+16. entity_memories (LES v1)
+    Primary: ++id
+    Indexes: novel_id, entity_uid, timeline_id, memory_type, importance, created_at_scene
+    Fields: id, novel_id, entity_uid, timeline_id,
+            memory_type ('event'|'person'|'place'|'secret'|'promise'|'betrayal'|'kindness'|'threat'|'observation'),
+            content, subject_uid, emotional_coloring, importance (0-100),
+            is_distorted, distortion_note, created_at_scene, last_recalled_scene, recall_count
+
+17. entity_knowledge (LES v1)
+    Primary: ++id
+    Indexes: novel_id, entity_uid
+    Fields: id, novel_id, entity_uid, known_facts_json, beliefs_json,
+            suspicions_json, deliberate_ignorance_json, false_beliefs_json,
+            mc_knowledge_json, mc_misconceptions_json,
+            would_share_freely_json, would_share_if_trusted_json, would_never_share_json, updated_at
+
+18. entity_decisions (LES v1)
+    Primary: ++id
+    Indexes: novel_id, entity_uid, timeline_id, scene_number, decision_type
+    Fields: id, novel_id, entity_uid, timeline_id, scene_number,
+            decision_type ('accept_mc'|'reject_mc'|'betray_mc'|'protect_mc'|'reveal_secret'|
+                           'hide_truth'|'pursue_own_goal'|'test_mc'|'challenge_mc'|
+                           'demand_from_mc'|'offer_to_mc'|'leave_mc'|'join_mc'|
+                           'manipulate_mc'|'warn_mc'|'lie_to_mc'|'forgive_mc'),
+            trigger_reason, internal_reasoning, outcome_text,
+            soul_score_changes_json, was_autonomous, created_at
+
+19. entity_world_models (LES v2 — added in db version 6)
+    Primary: ++id
+    Fields: id, novel_id, entity_uid, perceived_power_structure_json,
+            safe_locations_json, dangerous_locations_json, forbidden_knowledge_json,
+            world_rules_beliefs_json, currently_tracking_json, recently_learned_json,
+            wants_to_know_json, mc_model_json, updated_at
+
+    entity_goal_hierarchy (LES v2)
+    Primary: ++id
+    Fields: id, novel_id, entity_uid, immediate_goal_json, short_term_goal_json,
+            medium_term_goal_json, life_goal_json, internal_conflicts_json,
+            external_conflicts_json, will_do_json, will_not_do_json,
+            has_compromised_on_json, updated_at
+
+    entity_fingerprints (LES v2)
+    Primary: ++id
+    Fields: id, novel_id, entity_uid,
+            vocabulary_level ('rough'|'common'|'educated'|'scholarly'|'archaic'|'technical'|'slang-heavy'),
+            speech_quirks_json, deflection_phrases_json, lying_tells_json, truth_signals_json,
+            nervous_habits_json, comfort_rituals_json, dominance_signals_json, submission_signals_json,
+            how_they_process_problems, how_they_handle_uncertainty, how_they_receive_criticism,
+            random_knowledge_json, pet_hates_json, small_pleasures_json, superstitions_json, updated_at
+
+    entity_rel_graph (LES v2)
+    Primary: ++id
+    Fields: id, novel_id, entity_a_uid, entity_b_uid, entity_b_name,
+            trust_score, affection_score, respect_score, fear_score, resentment_score,
+            debt_score, power_differential, relationship_label, history_summary,
+            unresolved_tension, what_they_want_from_b, what_they_fear_from_b,
+            is_lying_to_b, lie_content, is_protecting_b, is_working_against_b, updated_at
+
+WORLD STATE DATA STRUCTURE (stored as JSON in world_state.state_json):
+  The single most important game object per novel. Lives in world_state table.
+  {
+    genre, active_novel_id, active_timeline_id,
+    current_chapter, current_scene, scene_count_since_chapter,
+    current_location, current_arc, time_of_day, day_number, weather,
+    allowed_fields[], forbidden_fields[], enabled_systems[],
+    established_locations[], active_factions[], world_events[],
+    emotional_state, narrative_pacing,
+    pilot_mode_active,
+    progression_state: {
+      current_level, current_rank, unspent_points, active_path,
+      stats: { [statName]: number }
+    },
+    active_character_uids[]
+  }
+
+===============================================================================
+SECTION 4: AI PROVIDER SYSTEM (modelService.ts)
+===============================================================================
+
+File: src/services/modelService.ts
+Exported singleton: modelService
+
+This is the single entry point for all AI calls in the app.
+It abstracts 8 different AI providers behind one streaming interface.
+
+PROVIDERS AND THEIR CONFIGURATION:
+
+Provider      Base URL                                          Default Model              Auth storage
+--------      --------                                          -------------              ------------
+huggingface   https://router.huggingface.co/v1                 user-selected              hf_token in localStorage
+grok          https://api.x.ai/v1                              grok-3-fast                grok_api_key in localStorage (or VITE_GROK_API_KEY env)
+gemini        https://generativelanguage.googleapis.com/v1beta/openai  gemini-2.0-flash   gemini_api_key in localStorage
+openai        https://api.openai.com/v1                        gpt-4o-mini                openai_api_key in localStorage
+claude        https://api.anthropic.com/v1                     claude-3-5-haiku-20241022  claude_api_key in localStorage
+deepseek      https://api.deepseek.com/v1                      deepseek-chat              deepseek_api_key in localStorage
+nova          /nova/generate (Vite proxy → tts-microservice)   amazon.nova-2-sonic-v1:0   bedrock_api_key in localStorage
+bedrock       https://bedrock-mantle.us-east-1.api.aws/v1      qwen.qwen3-32b-v1:0        bedrock_api_key in localStorage
+
+KEY METHODS ON modelService:
+
+  getProvider() → AIProvider
+    Reads localStorage['ai_provider']. Returns 'huggingface' if not set.
+
+  setProvider(p: AIProvider)
+    Saves to localStorage. Sets default model and connection state.
+
+  getApiKey(provider?)
+    Reads from PROVIDER_KEY_MAP[provider] in localStorage.
+    Falls back to ENV_FALLBACK_MAP[provider] (VITE_* env vars).
+
+  saveApiKey(provider, key)
+    Writes to localStorage. Sets isConnected = true. Notifies listeners.
+
+  isProviderReady() → boolean
+    HuggingFace: needs hfToken AND selectedModel.
+    All others: just need the API key.
+
+  generateStream(systemPrompt, userPrompt, options) → AsyncGenerator<string>
+    THE MAIN METHOD. Streams AI tokens one by one.
+    Logs: [MODEL REQUEST] <modelId> | provider: <p>
+    Routes to provider-specific private method.
+    All providers except Claude: OpenAI-compatible /chat/completions with stream:true.
+    Claude: Anthropic /messages API with content_block_delta SSE format.
+    Fallbacks: Gemini 404 → gemini-1.5-flash; OpenAI 404 → gpt-4o.
+
+  generateText(systemPrompt, userPrompt, options) → Promise<string>
+    Non-streaming version. Used for: chapter titles, skill generation, pilot decisions.
+    Same provider routing as generateStream.
+
+  addListener(fn) / removeListener(fn) / notifyListeners()
+    Observer pattern. ModelContext subscribes to keep React state in sync.
+
+LARGE vs SMALL CONTEXT PROVIDERS:
+  Large context (full IndexedDB dump injected): grok, gemini, openai, claude, nova, bedrock
+  Small context (only recent memories + last 3 scenes): huggingface
+  Logic in orchestrationService.ts: isLargeContextProvider() checks localStorage['ai_provider']
+
+LOCALSTORAGE KEY MAP (provider → storage key):
+  grok       → 'grok_api_key'
+  gemini     → 'gemini_api_key'
+  openai     → 'openai_api_key'
+  claude     → 'claude_api_key'
+  deepseek   → 'deepseek_api_key'
+  nova       → 'bedrock_api_key'
+  bedrock    → 'bedrock_api_key'
+  (nova and bedrock share the same key)
+
+===============================================================================
+SECTION 5: BEDROCK MANTLE SERVICE (bedrockService.ts)
+===============================================================================
+
+File: src/services/bedrockService.ts
+This is NOT the same as the Nova Sonic TTS proxy.
+This is the Amazon Bedrock Mantle API — a third-party gateway that gives access
+to many open-source model families via Bearer token auth. NO AWS IAM required.
+
+ENDPOINT: https://bedrock-mantle.us-east-1.api.aws/v1/chat/completions
+AUTH: Authorization: Bearer <bedrock_api_key>
+FORMAT: OpenAI-compatible /chat/completions with stream:true
+
+35 MODELS ACROSS 9 GROUPS (as of May 2026):
+
+Qwen (7 models):
+  qwen.qwen3-32b-v1:0              Qwen3 32B (RECOMMENDED — badge: 'recommended')
+  qwen.qwen3-coder-30b-a3b-v1:0   Qwen3 Coder 30B
+  qwen.qwen3-next-80b-a3b-instruct Qwen3 Next 80B
+  qwen.qwen3-235b-a22b-2507        Qwen3 235B (Jul 25)
+  qwen.qwen3-vl-235b-a22b-instruct Qwen3 VL 235B
+  qwen.qwen3-coder-next            Qwen3 Coder Next
+  qwen.qwen3-coder-480b-a35b-instruct Qwen3 Coder 480B
+
+Mistral (8 models):
+  mistral.ministral-3-3b-instruct          Ministral 3B
+  mistral.ministral-3-8b-instruct          Ministral 8B
+  mistral.ministral-3-14b-instruct         Ministral 14B
+  mistral.mistral-large-3-675b-instruct    Mistral Large 3 (675B)
+  mistral.devstral-2-123b                  Devstral 2 (123B)
+  mistral.magistral-small-2509             Magistral Small
+  mistral.voxtral-small-24b-2507           Voxtral Small 24B
+  mistral.voxtral-mini-3b-2507             Voxtral Mini 3B
+
+DeepSeek (2 models):
+  deepseek.v3.1   DeepSeek V3.1
+  deepseek.v3.2   DeepSeek V3.2
+
+Moonshot (2 models):
+  moonshotai.kimi-k2-thinking   Kimi K2 Thinking
+  moonshotai.kimi-k2.5          Kimi K2.5
+
+NVIDIA (4 models):
+  nvidia.nemotron-nano-9b-v2    Nemotron Nano 9B v2
+  nvidia.nemotron-super-3-120b  Nemotron Super 120B
+  nvidia.nemotron-nano-3-30b    Nemotron Nano 30B
+  nvidia.nemotron-nano-12b-v2   Nemotron Nano 12B v2
+
+GLM (4 models):
+  zai.glm-4.7        GLM-4.7
+  zai.glm-5          GLM-5
+  zai.glm-4.7-flash  GLM-4.7 Flash
+  zai.glm-4.6        GLM-4.6
+
+MiniMax (2 models):
+  minimax.minimax-m2.1   MiniMax M2.1
+  minimax.minimax-m2.5   MiniMax M2.5
+
+Gemma (3 models):
+  google.gemma-3-4b-it    Gemma 3 4B
+  google.gemma-3-12b-it   Gemma 3 12B
+  google.gemma-3-27b-it   Gemma 3 27B
+
+Writer (1 model):
+  writer.palmyra-vision-7b   Palmyra Vision 7B
+
+OpenAI OSS (1 model):
+  openai.gpt-oss-120b   GPT OSS 120B
+
+EXPORTED CONSTANTS:
+  BEDROCK_DEFAULT_MODEL = 'qwen.qwen3-32b-v1:0'
+  BEDROCK_GROUPS = [...new Set(BEDROCK_MODELS.map(m => m.group))]  ← auto-derived
+  BEDROCK_MODELS: BedrockModel[] = array of all 35 models
+
+BedrockModel interface: { id: string; name: string; group: string; badge?: string }
+
+EXPORTED FUNCTIONS:
+  bedrockStream(apiKey, model, systemPrompt, userPrompt, options) → AsyncGenerator<string>
+    Streams tokens from Bedrock Mantle. Logs [MODEL REQUEST] before call.
+    Handles 401 (bad key), 429 (rate limit), other errors with [MODEL ERROR] logs.
+    Parses SSE data: lines split on '\n', JSON parse data:{}, yields choices[0].delta.content
+
+  bedrockGenerateText(apiKey, model, systemPrompt, userPrompt, options) → Promise<string>
+    Non-streaming version. Used for background tasks. Logs [MODEL REQUEST] + [MODEL RESPONSE].
+
+  bedrockTestConnection(apiKey, model) → Promise<boolean>
+    Sends a minimal "Hello" prompt. Returns true if any response received.
+
+DEFAULT MODEL: qwen.qwen3-32b-v1:0
+
+===============================================================================
+SECTION 6: PRESET SYSTEM (presetManager.ts)
+===============================================================================
+
+File: src/services/presetManager.ts
+Exported singleton: presetManager
+
+The preset system is how ALL AI behavior is programmed. Instead of hardcoding
+prompts in service files, prompts are modular files in src/presets/.
+Each preset file exports a single default string (the prompt text).
+PresetManager loads them all at startup and stacks them when needed.
+
+HOW LOADING WORKS:
+  presetManager.loadAll() is called once (in StoryScreen + GenrePickerScreen).
+  It uses import.meta.glob('../presets/**/*.ts', { eager: true }) — Vite bundles
+  all preset files at build time. Each file's default export (the string) is
+  stored in this.presets[filename_without_extension].
+  Example: 'base_narrator.ts' → this.presets['base_narrator'] = "You are a master..."
+
+HOW STACKING WORKS:
+  presetManager.stackPresets(['a', 'b', 'c']) joins the strings with '\n---\n'
+  The result is the system prompt sent to the AI.
+
+THE MAIN STORY SYSTEM PROMPT (getGenreSystemPrompt):
+  Built by stacking these presets in this EXACT ORDER:
+    1.  base_narrator               — core narration rules, output format, choice format
+    2.  messenger_bubble_ui         — how AI output maps to chat bubble UI
+    3.  npc_conversation_intelligence — NPC conversation quality (7 rules)
+    4.  scene_awareness_engine      — world-aware scene generation
+    5.  world_state_persistence     — world state tracking rules
+    6.  character_introduction_protocol — NPC introduction behavior + conversation depth
+    7.  character_metadata_expansion — character depth rules
+    8.  leveling_system             — RPG level/rank/stat rules
+    9.  mc_traits_system            — MC personality traits effect on narration
+    10. {genre}_genre               — genre-specific rules (e.g. zombie_genre)
+    11. story_seed_integration      — how story hook shapes narrative
+    12. story_opening_rules         — opening scene quality rules (10+ choices)
+    13. starting_location           — location initialization
+    14. chapter_system              — chapter structure
+    15. entity_consciousness        — LES: entity self-awareness
+    16. entity_agency               — LES: autonomous decisions
+    17. entity_emotion_rules        — LES: emotion tracking
+    18. entity_memory_recall        — LES: entity memory
+    19. entity_deep_knowledge       — LES: knowledge base
+    20. entity_world_model          — LES: entity's world model
+    21. entity_social_intelligence  — LES: social dynamics
+    22. entity_choice_explosion      — LES: rich choice generation
+    23. entity_behavioral_fingerprint — LES: speech patterns
+    24. entity_relationship_web     — LES: relationship tracking
+    +   grok_content_policy         — ONLY appended when provider === 'grok'
+
+OTHER SYSTEM PROMPTS:
+  getPilotDecisionPrompt() → pilot_autopilot_decision
+  getAskEdenPrompt()       → ask_eden_core + ask_eden_system_explainer
+  getChapterGenerationPrompt() → chapter_generation + chapter_summary
+  getSkillGenerationPrompt(genre) → ai_skill_generation + {genre}_progression + leveling_system
+
+KEY PRESET FILE CONTENTS SUMMARY:
+
+base_narrator.ts:
+  Core rules for how to write the story. CRITICAL sections:
+  - CHOICE TEXT FORMAT — ABSOLUTE RULE: choice text must be in-character words/actions
+  - CHOICE FORMAT — ABSOLUTE MANDATORY RULES: the /choice/ -> "..." format spec
+    Every choice MUST follow: /choice/ [description] -> "ACTUAL WORDS or PHYSICAL ACTION"
+    The -> text is rendered VERBATIM as the player's speech bubble.
+    WRONG: /choice/ Ask about the scar -> "Ask him about his scar."
+    RIGHT:  /choice/ Ask about the scar -> "Where'd you get that?"
+  - Player control: NEVER write MC dialogue. MC decisions belong to the player only.
+  - Bubble format: [CharacterName]: "dialogue" for NPC speech, plain prose for narration
+  - Minimum 8 choices per scene, target 10-12, 8 required emotional categories
+
+messenger_bubble_ui.ts:
+  Explains how the output is rendered on screen.
+  NPC dialogue → left-aligned chat bubble with character name
+  Narrator text → dark background narrative bubble
+  Player choice text (-> "...") → RIGHT-ALIGNED blue speech bubble, shown verbatim
+  Contains CHOICE ROLEPLAY TEXT — DISPLAY RULES: explains why -> text must be real speech.
+
+npc_conversation_intelligence.ts:
+  7 mandatory rules for NPC conversation quality:
+  Rule 1: NPCs respond to what was actually said. Deflection must deflect FROM the MC's words.
+  Rule 2: Conversations have 4 phases: Contact → Test → Reveal → Decision. NPCs must advance.
+  Rule 3: "First week/first day/the others left" are lore fragments mentioned ONCE, not hooks.
+  Rule 4: NPC curiosity is specific ("Where'd you get that scar?" not "You're different").
+  Rule 5: Silence is allowed — a look, one word, or starting-to-speak-then-not.
+  Rule 6: NPC's subtext is NOT their text. They show, not tell.
+  Rule 7: After every 2 NPC bubbles, the scene must have moved FORWARD.
+
+scene_awareness_engine.ts:
+  Rules for scene composition and world awareness.
+  Contains: NPC ANTI-REPETITION MANDATE — NPCs may not repeat the same concept/theme twice.
+  Contains: Choice variety forbidden patterns (no generic triads, no passive choices).
+
+story_opening_rules.ts:
+  Opening scene specific rules.
+  Contains: OPENING SCENE CHOICE QUALITY — 10+ choices, 8 emotional categories,
+  grounded in exact NPC dialogue just spoken, ban on "Ask/Tell/Demand" format.
+
+character_introduction_protocol.ts:
+  How NPCs introduce themselves + conversation depth.
+  Contains: NPC CONVERSATION DEPTH — 4-bubble progression model (establish→react→reveal→advance).
+  Contains: character-specific response patterns per archetype.
+
+GENRES (20 total, each has a _genre.ts and _progression.ts file):
+  zombie, school, fantasy, isekai, cultivation, cyberpunk, mafia, horror,
+  romance, thriller, vampire, superpower, survival, historical, military_war,
+  crime_noir, detective, slice_of_life, space_scifi, apocalypse
+
+===============================================================================
+SECTION 7: TAG PARSER (tagParser.ts)
+===============================================================================
+
+File: src/parsers/tagParser.ts
+This is the most critical parser in the app. Every AI response goes through it.
+
+TAG FORMAT:
+  /tagname/           — boolean tag (e.g. /level_up:true/)
+  /tagname:value/     — tag with a value (e.g. /location_change:cafeteria/)
+  /tagname:a|b|c/     — tag with pipe-delimited multi-part value
+  /choice/ text       — choice line (special — starts a line, not inline)
+
+CHOICE PARSING (special case, handled before inline tag matching):
+  The parser first scans all lines for those starting with /choice/.
+  Pattern: /choice/ [description] -> "roleplay text"
+    → label = "description part"
+    → roleplayText = "roleplay text"
+  If no -> pattern: label = entire content, no roleplayText.
+  Result stored in: result.choices[] (labels) and result.choiceOptions[] ({label, roleplayText}).
+
+ALL SUPPORTED TAGS AND THEIR EFFECTS:
+
+Tag                        Value format                          Effect in result
+---                        ------------                          ----------------
+/interaction_mode:X/       mode string                           result.interactionMode = X
+/location:X/               location string                       result.locationChange = X
+/location_change:X/        location string                       result.locationChange = X (same as /location/)
+/level_up:true/            'true'                                result.levelUp = true
+/chapter_end:true/         'true'                                result.chapterEnd = true
+/arc_complete/             none                                  result.chapterEnd = true (alias)
+/new_character:n|g|r|d/   name|gender|role|description          result.newCharacters.push({name,gender,role,description})
+/character_update:u:f:v/  uid:field:value                       result.characterUpdates.push({uid,field,val})
+/skill_unlock:name/        skill name                            result.skillUnlocks.push(name)
+/inventory_add:item:qty/   item:quantity                         result.inventoryAdds.push({item,qty})
+/inventory_remove:item:qty/ item:quantity                        result.inventoryRemoves.push({item,qty})
+/character_death:uid/      character uid                         result.characterDeaths.push(uid)
+/relationship_update:u:t:v/ uid:type:value                       result.relationshipUpdates.push({uid,type,val})
+/world_event:text/         event description                     result.worldEvents.push(text)
+/pilot_pause:reason/       pause reason code                     result.pilotPause = reason
+/time_skip:X/              time description                      result.timeSkip = X
+/entity_emotion:u:e:i/    uid:emotion:intensity                 result.entityEmotions.push({uid,emotion,intensity})
+/entity_decision:u:type:reason/ uid:type:reason                 result.entityDecisions.push({uid,type,reason})
+/entity_reject_mc:u:reason/ uid:reason                          result.entityRejections.push({uid,reason})
+/entity_accept_mc:u:reason/ uid:reason                          result.entityAcceptances.push({uid,reason})
+/entity_memory:u::content/ uid::content                         result.entityMemories.push({uid,content})
+
+CLEAN TEXT:
+  After parsing, ALL tag patterns are stripped from the text.
+  Also strips: /bold/, /italic/, /whisper/, /thought/, /scene_start/, /scene_end/,
+  /speaker_uid:.../, /emotion:.../, /pause:N/, /faction_change:.../, /path:.../
+  Collapses 3+ blank lines to 2. Result = result.cleanText.
+
+BUBBLE PARSING (parseBubbles):
+  Splits clean text into {speaker, content, isNarrator} objects.
+  Pattern 1: "CharacterName: 'dialogue'" → {speaker: 'CharacterName', content: 'dialogue'}
+  Pattern 2: "[CharacterName] prose text" → {speaker: 'CharacterName', content: 'prose text'}
+  Anything else → {content: line, isNarrator: true}
+
+SPEAKER EXTRACTION (extractSpeakerNames):
+  Extracts unique non-MC speaker names from parsed bubbles.
+  Used to auto-detect characters that appeared without /new_character/ tags.
+
+===============================================================================
+SECTION 8: THE ORCHESTRATION SERVICE (orchestrationService.ts)
+===============================================================================
+
+File: src/services/orchestrationService.ts
+This is the central brain of the story engine.
+It imports from almost every other service and coordinates the full AI → DB cycle.
+
+IMPORTS (the dependency map of this file):
+  modelService, presetManager, worldStateService, memoryService,
+  grokContextBuilder, tagParser, characterDB, inventoryDB, sceneDB,
+  chapterService, progressionService, novelService, portraitService,
+  entityContextBuilder, entityTagHandler, entitySoulService, entityAgencyService,
+  entityDeepContextBuilder, entityRumorNetwork, entityEvolutionService,
+  novel_opening_engine (preset builder function)
+
+EXPORTED INTERFACE:
+  GenerationCallbacks {
+    onToken: (token: string) => void
+    onTagsParsed: (result) => void
+    onLevelUp: (result: LevelUpResult) => void
+    onChapterEnd: (chapterId: number) => void
+    onPilotPause: (reason: string) => void
+    onNewCharacter: (name: string) => void
+    onSkillUnlock: (skillName: string) => void
+    onError: (err: string) => void
+    onEntityRejection?: (events) => void
+  }
+
+FUNCTION 1: generateNovelOpening(novelId, genre, mcName, worldName, storySeed, callbacks, mcTraitsJson?, startingLocation?)
+
+  Called once — when a new novel needs its FIRST scene.
+
+  Steps:
+  1. Calls analyzeHook(storySeed, mcName) → HookAnalysis
+     Detects: isRegression (rebirth/time-travel keywords), hasFutureEvent (N days before X)
+     Generates openingBlock — detailed timeline instructions for the AI
+  2. Calls buildOpeningSystemPrompt(genre, ...) from novel_opening_engine.ts
+     This returns a rich opening-scene-specific system prompt
+  3. Gets genre system prompt from presetManager.getGenreSystemPrompt(genre)
+  4. Combines: baseSystemPrompt + openingSystemPrompt + fantasyAnalysis.openingBlock
+  5. Builds openingChoiceReminder (injected into user prompt for belt-and-suspenders):
+     "CRITICAL REMINDER — CHOICE FORMAT FOR THE OPENING SCENE: ..."
+     Requires: minimum 10 choices, 8 emotional categories, CORRECT/WRONG examples
+  6. User prompt = "Begin the novel opening scene now..." + openingChoiceReminder
+  7. Streams via modelService.generateStream() — calls callbacks.onToken for each token
+  8. If no /choice/ tags appear in output → injects 4 fallback choices automatically
+  9. Returns full AI text
+
+FUNCTION 2: generateNextScene(novelId, timelineId, mcUid, mcName, genre, userAction, callbacks, maxTokens, temperature)
+
+  Called for EVERY subsequent player action after the opening.
+
+  Steps:
+  1. Loads novel record (for storySeed, mc_traits_json, starting_skills_json)
+  2. Calls analyzeHook(storySeed, mcName) → buildTimelineConstraint() for regression stories
+  3. Determines context mode:
+     LARGE CONTEXT (isLargeContextProvider): calls buildFullGrokContext(novelId, timelineId)
+       → 10 parallel IndexedDB reads → full story state as formatted text
+     SMALL CONTEXT (HuggingFace): buildMemoryContext() + last 3 scenes text
+  4. Loads all characters → builds character intro nudge (if any NPC needs introduction)
+  5. Builds entity context: buildSceneEntityContext(novelId, timelineId) → entity soul data
+  6. Builds entity deep context: buildDeepSceneContext(novelId, timelineId) → LES v2 data
+  7. Defines choiceFormatReminder (belt-and-suspenders choice format injection):
+     Injected into user prompt directly before "PLAYER ACTION: userAction"
+  8. Constructs user prompt with all context blocks stacked
+  9. Gets system prompt from presetManager.getGenreSystemPrompt(genre)
+  10. Streams via modelService.generateStream() — calls callbacks.onToken each token
+  11. If no /choice/ tags → injects fallback choices
+  12. Parses full text: parseNarrativeTags(fullText)
+  13. Applies ALL tag side-effects to IndexedDB:
+      - /location_change/      → updateWorldStateFields({current_location})
+      - /world_event/          → addWorldEvent()
+      - speaker introductions  → markCharacterIntroduced()
+      - /new_character/        → createCharacter() + initEntitySoul()
+      - /inventory_add/        → addItem()
+      - /inventory_remove/     → removeItem()
+      - /character_death/      → updateCharacter({status:'dead'})
+      - /relationship_update/  → updateRelationship()
+      - /level_up:true/        → triggerLevelUp() → callbacks.onLevelUp()
+      - /chapter_end:true/     → closeChapterAndBeginNext() → callbacks.onChapterEnd()
+      - /pilot_pause/          → callbacks.onPilotPause()
+      - entity tags            → handleEntityTags() (LES system)
+  14. LES entity evolution: evolveEntityPersonality(), checkBreakthroughCondition()
+  15. LES rumor: witnessEvent() — entities observe what happened in the scene
+  16. Records memory: recordMemory(novelId, timelineId, cleanText.slice(0,300), 60, [genre])
+  17. Increments scene counter: incrementScene(novelId)
+  18. Returns full AI text
+
+INTERNAL FUNCTION: analyzeHook(hook, mcName) → HookAnalysis
+  Detects regression story keywords: reborn, rebirth, past life, died, reincarnated,
+    regression, second chance, time travel, time-travel, woke up in, returned to, went back
+  Detects future event references: before the, N months before, before everything, etc.
+  Extracts the future event name (zombie outbreak, ice age, war, etc.)
+  Generates openingBlock: detailed instruction block for the AI about when to begin the story
+  Returns: { isRegression, hasFutureEvent, timeBefore, futureEvent, openingBlock }
+
+INTERNAL FUNCTION: buildTimelineConstraint(hookAnalysis, mcName)
+  For regression/future stories only.
+  Generates a constraint block appended to EVERY scene prompt:
+  "CRITICAL TIMELINE CONSTRAINT: Story is currently set N months BEFORE [event].
+   [EVENT] HAS NOT HAPPENED YET. The world is completely normal."
+  This prevents the AI from jumping past the established timeline.
+
+EXPORTED FUNCTION: isMCSpeaker(speaker, mcName) → boolean
+  Used in StoryScreen to skip rendering MC dialogue bubbles.
+  Handles partial matching: "Kai" matches "Kai Tanaka".
+
+EXPORTED FUNCTION: applyParsedEffects(novelId, timelineId, mcUid, genre, parsed, callbacks)
+  Applies all tag side-effects without re-running the full AI call.
+  Used by StoryScreen after the stream completes.
+
+CHOICE FORMAT REMINDER (choiceFormatReminder) — injected into EVERY scene user prompt:
+  ```
+  CRITICAL REMINDER — CHOICE FORMAT FOR THIS SCENE:
+  Every /choice/ line MUST use this exact format:
+    /choice/ [description] -> "[ACTUAL WORDS spoken or action taken]"
+  ...
+  NO choice roleplay text starts with "Ask", "Tell", "Demand", "Say", "Offer", or "Try".
+  ```
+  This appears immediately before "PLAYER ACTION: X" in the user prompt,
+  ensuring maximum recency in the context window.
+
+===============================================================================
+SECTION 9: THE STORY SCREEN (StoryScreen.tsx)
+===============================================================================
+
+File: src/screens/StoryScreen.tsx (~863 lines)
+This is the most complex React component in the app. It IS the game.
+
+ROUTE: /story/:novelId
+
+KEY STATE:
+  novel             — loaded Novel record from IndexedDB
+  panel             — which bottom panel is open (null | 'characters'|'status'|'world'|'eden'|'inventory')
+  showSkillTree     — SkillTreeOverlay visible
+  initialized       — whether novel has been loaded and opening scene triggered
+  loadingMsg        — message shown during initial load
+  ttsPaused         — TTS playback paused state
+  narratorEnabled   — companion narrator toggle
+  activeMinigame    — which minigame is currently running (null | MinigameType)
+
+KEY REFS:
+  lastEnvLocationRef     — last environment image location (deduplication)
+  lastSceneImageFolderRef — last scene image folder (deduplication)
+  offTopicRef            — counter for story drift detection
+  choiceMapRef           — choice label → {label, roleplayText} map (persisted to localStorage)
+
+FROM CONTEXT:
+  useStory()       → state (bubbles, choices, interactionMode, pilotMode, etc.) + dispatch
+  useProgression() → progression data + reload()
+  useAppSettings() → settings (bubbleDelay, maxTokens, temperature, textSize)
+  useModel()       → provider name
+
+INITIALIZATION FLOW (useEffect on mount):
+  1. Load novel from IndexedDB (loadNovel)
+  2. Load presets (presetManager.loadAll())
+  3. Restore bubbles from localStorage['eden_bubbles_' + novelId]
+  4. Restore choice map from localStorage['eden_choices_' + novelId]
+  5. If no saved bubbles → call generateNovelOpening()
+  6. Load progression data (reloadProgression)
+  7. Set initialized = true
+
+SCENE IMAGE INTEGRATION (inside processParsedOutput):
+  Priority 1: parsed.locationChange (AI's explicit /location_change:X/ tag)
+  Priority 2: Fallback — keyword scan of all narrator bubble text concatenated
+  Uses resolveSceneImage(text) from sceneImageService.ts
+  Returns { folder, imageUrl } | null
+  Deduplication: only adds image bubble if folder !== lastSceneImageFolderRef.current
+  If new folder → updates ref + dispatches ADD_BUBBLE with isSceneImage:true
+
+CHOICE HANDLING:
+  handleAction(action: string):
+    1. If isGenerating → return (block double-submit)
+    2. Looks up action in choiceMapRef to find roleplayText
+    3. sanitizePlayerBubbleText(displayAction) — diagnostic check for meta-descriptions
+    4. dispatch ADD_BUBBLE (user bubble with the roleplayText)
+    5. dispatch SET_GENERATING(true)
+    6. dispatch INCREMENT_ACTION
+    7. Checks if action count >= 20 → auto-chapter if so
+    8. Calls generateNextScene() with all callbacks
+    9. On complete: processParsedOutput(fullText)
+    10. dispatch SET_GENERATING(false)
+
+BUBBLE RENDERING ORDER:
+  For each bubble in state.bubbles:
+    bubble.isSceneImage      → <SceneImageBubble imageUrl={bubble.sceneImageUrl} label={bubble.content} />
+    bubble.isEnvironment     → <EnvironmentBubble />
+    bubble.isUser            → <MessageBubble isUser={true} />
+    bubble.isNarrator        → <NarratorBubble />
+    bubble.speaker exists    → <MessageBubble speaker={bubble.speaker} color={bubble.bubbleColor} />
+
+SANITIZE FUNCTION (sanitizePlayerBubbleText):
+  Checks if roleplay text starts with a meta-verb: Ask, Tell, Demand, Offer, Say, Try,
+  Investigate, Check, Notice, Consider, Attempt, Challenge, Confront, Approach, Move, Walk, Look, Watch
+  If detected: console.warn('[Eden] Player bubble may be a meta-description:', text)
+  Returns the text unchanged (diagnostic only, not auto-corrected)
+  Location: defined just before handleAction function.
+
+PILOT MODE:
+  When pilotMode is active and generation completes:
+  pilotService.makePilotDecision(choices, contextString) → choiceIndex
+  setTimeout(() => handleAction(choices[choiceIndex]), pilotDelay)
+  pilotDelay = settings.pilotSensitivity === 'sensitive' → 1000ms | 'relaxed' → 4000ms | else 2500ms
+
+TTS INTEGRATION:
+  After each bubble is added to DOM, useEffect fires:
+  novaSonicService.speakBubble(bubble.id, bubble.content, bubble.speaker, bubble.isNarrator)
+  Deduplication handled inside novaSonicService (Set<bubbleId> alreadySpoken)
+  TTS enabled check: isTtsEnabled() reads localStorage['eden_settings'].novaTtsEnabled
+
+BOTTOM NAV ICONS (7 icons):
+  ArrowLeft → navigate back to /novels
+  Play/Pause → toggle pilot mode
+  Users → CharacterPanel
+  BarChart2 → StatusPanel
+  Globe → WorldPanel
+  BookOpen → AskEdenPanel
+  Package → InventoryPanel
+  Volume2/VolumeX → TTS toggle
+
+===============================================================================
+SECTION 10: CONTEXT PROVIDERS
+===============================================================================
+
+AppContext.tsx (useAppSettings):
+  Manages user-configurable settings. Persists to localStorage['eden_settings'].
+  Settings shape:
+    theme: 'dark' | 'amoled' | 'light'
+    bubbleDelay: number (ms between bubble animations, default 300)
+    maxTokens: number (AI generation limit, default 600)
+    temperature: number (AI creativity, default 0.7)
+    autoChapterEvery: number (actions before auto-chapter, default 10)
+    textSize: 'small' | 'medium' | 'large'
+    pilotSensitivity: 'sensitive' | 'normal' | 'relaxed'
+    novaTtsEnabled: boolean (TTS opt-in)
+
+ModelContext.tsx (useModel):
+  Reactive bridge from modelService (class) → React tree.
+  Subscribes to modelService.addListener(). Re-renders when any AI state changes.
+  Exposes: hfToken, selectedModel, isConnected, connectionError, availableModels,
+           provider, providerSelected, isProviderReady
+
+StoryContext.tsx (useStory):
+  Central active story state. Everything visible in the game UI reads from here.
+  State shape:
+    novelId, mcUid, genre, timelineId
+    bubbles: Bubble[]          — all chat messages in the scroll area
+    interactionMode: 'cinematic' | 'decision' | 'roleplay' | 'passive'
+    choices: string[]          — current choice labels
+    isGenerating: boolean      — blocks input while AI streams
+    pilotMode: boolean
+    pilotPaused: boolean
+    pilotPauseReason: string
+    pendingLevelUp: LevelUpResult | null
+    pendingSkillUnlocks: string[]
+    currentChapter, currentLocation, currentArc
+    streamingText: string      — live accumulating AI tokens (for preview bar)
+    error: string | null
+    actionCount: number
+
+  Bubble interface:
+    id: string
+    speaker?: string
+    content: string
+    isNarrator?: boolean
+    isUser?: boolean
+    isStreaming?: boolean
+    bubbleColor?: string
+    timestamp: number
+    isSceneImage?: boolean    — scene image bubble flag
+    sceneImageUrl?: string    — resolved asset URL for scene image
+
+  Dispatch actions:
+    ADD_BUBBLE           → appends bubble to array
+    UPDATE_STREAMING     → updates streamingText (live preview)
+    FINISH_STREAMING     → clears streamingText
+    SET_GENERATING       → blocks player input
+    SET_INTERACTION      → sets choices + interactionMode
+    INCREMENT_ACTION     → increments actionCount
+    LOAD_NOVEL           → sets novelId, mcUid, genre, timelineId
+    SET_PILOT / PILOT_PAUSE / PILOT_RESUME → pilot mode control
+    SET_LOCATION / SET_ARC / SET_CHAPTER
+
+ProgressionContext.tsx (useProgression):
+  Caches current MC's RPG data. Must call reload(novelId, mcUid) explicitly.
+  State: { progression: ProgressionData | null, skills: SkillRegistry[], reload }
+  StoryScreen calls reload() after novel load and after every level-up.
+
+AuthContext.tsx (useAuth):
+  Google OAuth state. Optional — app works fully without sign-in.
+  Guest mode: all data stays in IndexedDB only.
+  Signed-in mode: enables cloud sync to MongoDB via mongoSync.ts.
+
+===============================================================================
+SECTION 11: ALL OTHER SERVICES
+===============================================================================
+
+worldStateService.ts:
+  loadWorldState(novelId) → WorldStateData
+  saveWorldState(novelId, state)
+  updateWorldStateFields(novelId, {current_location, current_arc, ...})
+  incrementScene(novelId)
+  addWorldEvent(novelId, event) — appends to world_events[], caps at 20
+  buildContextSummary(ws) → human-readable string for AI prompt injection
+
+memoryService.ts:
+  recordMemory(novelId, timelineId, content, importanceScore, tags)
+    → insertMemory + archiveOldMemories (keeps top 30)
+  buildMemoryContext(novelId, timelineId) → formatted string "Memory: X\n..."
+    → top 10 memories by importance_score
+    → Used by orchestrationService (HF mode) + askEdenService
+
+chapterService.ts:
+  generateChapterTitle(novelId, timelineId) → AI call → string (max 6 words)
+  generateChapterSummary(novelId, timelineId) → AI call → 2-3 sentence summary
+  closeChapterAndBeginNext(novelId, timelineId) → chapterId
+    1. Generate title (AI)
+    2. Generate summary (AI)
+    3. Snapshot current characters + world state
+    4. Insert chapter record
+    5. Return new chapter ID
+  Called by: StoryScreen (actionCount >= 20) + orchestrationService (/chapter_end/ tag)
+
+progressionService.ts:
+  initPlayerProgression(novelId, characterUid, genre, startingSkills)
+    → Converts startingSkillAllocation values to stat points (value * 2, cap 30)
+    → Inserts progression record at level=1
+
+  triggerLevelUp(novelId, characterUid, genre) → LevelUpResult
+    1. Increment level
+    2. Calculate new rank (RANK_NAMES[genre][level])
+    3. Add random stat points per stat
+    4. Add 3 unspent points
+    5. Generate AI skill (modelService.generateText + getSkillGenerationPrompt)
+       AI format: NAME: ...\nDESC: ...\nRARITY: ...\nEVOLVE: ...
+       Falls back to SKILL_FALLBACKS[genre] on failure
+    6. Insert skill into skill_registry
+    7. Return LevelUpResult {oldLevel, newLevel, oldRank, newRank, statsGained, newSkill, unspentPoints}
+
+  spendStatPoints(novelId, characterUid, allocations)
+    → Apply manual stat allocation from LevelUpOverlay
+    → Cap at 30 per stat, deduct from unspent_points
+
+  getRankForLevel(level, genre) → rank string
+    Every 3 levels = new rank tier. genre-specific names from RANK_NAMES constant.
+
+novelService.ts:
+  startNewNovel(input) → { novelId, mcUid }
+    1. createNovel() → novel record
+    2. createCharacter(protagonist) → MC record (role='protagonist', has_introduced_self=true)
+    3. initInventory(novelId, mcUid)
+    4. initPlayerProgression(novelId, mcUid, genre, startingSkills)
+    5. Return {novelId, mcUid}
+
+  listNovels() → Novel[] (sorted by last_played_at desc)
+  loadNovel(id) → Novel (also updates last_played_at)
+  removeNovel(id) → cascade delete (novel + all related records)
+  incrementActionCount(id) → returns new count
+  resetActionCount(id) → sets to 0
+
+pilotService.ts:
+  makePilotDecision(choices, storyContext) → choiceIndex (0-based)
+    1. Gets pilot_autopilot_decision preset
+    2. AI prompt: "Output ONLY a single digit"
+    3. maxTokens: 5, temperature: 0.4 (very fast, low creativity)
+    4. Parse digit with /\d/. Fallback: 0.
+  PILOT_PAUSE_REASONS: map of pause codes to user-facing messages.
+
+askEdenService.ts:
+  askEden(novelId, timelineId, question) → string
+    1. Loads world state, characters, last 5 chapters, top 10 memories
+    2. Builds context-rich prompt: "Answer as Eden, the story guide..."
+    3. Non-streaming, 400 tokens
+    4. Returns Eden's answer
+    5. System prompt from presetManager.getAskEdenPrompt()
+
+grokContextBuilder.ts:
+  buildFullGrokContext(novelId, timelineId) → string
+    10 parallel IndexedDB reads (chapters, characters, world_state, relationships,
+    memories, progression_data, skill_registry, inventory, last 20 scenes)
+    Returns labeled sections:
+      === WORLD STATE ===
+      === ALL CHARACTERS (N) ===
+      === RELATIONSHIPS ===
+      === PROGRESSION ===
+      === SKILLS (N) ===
+      === INVENTORY ===
+      === ALL MEMORIES (N) ===
+      === ALL CHAPTERS (N) ===
+      === RECENT SCENES (last N) ===
+    Used for: grok, gemini, openai, claude, nova, bedrock (large context providers)
+
+mongoSync.ts:
+  syncNovelToMongo(novelId, mcUid) → boolean
+    POST /api/mongo/sync/${novelId} — complete snapshot of all IndexedDB data
+    Returns true on success, false on any error (never throws)
+    Called by: chapterService (after chapter close), SettingsScreen (manual sync)
+  checkMongoConnection() → boolean
+    GET /api/mongo/status
+  API_BASE = ${import.meta.env.BASE_URL}api
+
+portraitService.ts:
+  getPortraitColor(gender, characterUid) → hex color
+    Picks from PORTRAIT_COLORS[gender] array based on UID hash (consistent per character)
+  getInitials(name) → "First Last" → "FL"
+
+validationService.ts:
+  validateCharacterData(data, genre) — blocks cross-genre fields
+  validateStatAllocation(stats, genre, spent, max) — validates stat keys + cap
+  sanitizeAIOutput(text) — strips HTML, limits to 4000 chars
+  detectHallucination(text, genre) — flags cross-genre keyword contamination
+
+novaSonicService.ts:
+  TTS frontend client. Singleton: novaSonicService.
+  speakBubble(bubbleId, text, speaker, isNarrator):
+    1. Check alreadySpoken Set (dedup by bubbleId)
+    2. If isPaused, return
+    3. POST /nova/tts {text, speaker, isNarrator}
+    4. Receive {audioChunks: string[]} (base64 PCM)
+    5. Decode each chunk: pcmToAudioBuffer()
+    6. Push to audioQueue, call playQueue()
+  pcmToAudioBuffer(pcmBytes): Int16 PCM → WebAudio AudioBuffer (sample/32768 = float32)
+  playQueue(): recursive — plays next buffer, on ended calls self
+  stop() / resume() / clearDedupe()
+  Audio format: 16-bit signed PCM mono at 16kHz
+
+voiceAssignmentService.ts:
+  VOICE_POOL = ['alloy', 'echo', 'fable', 'onyx', 'shimmer', 'nova']
+  NARRATOR_VOICE = 'onyx'
+  getVoiceForCharacter(novelId, name, isNarrator) → voice string
+    Hash-based assignment: consistent per character across sessions
+    Cached in localStorage
+
+sceneImageService.ts:
+  All images loaded eagerly at module init via:
+    import.meta.glob('../assets/**/*.{png,jpg,jpeg,webp}', { eager: true })
+  
+  getSceneImageUrl(folder) → string | null
+    Synchronous. Looks up: ../assets/{folder}/{folderName}.{ext}
+    Falls back to alphabetically first image in folder.
+  
+  resolveLocationFolder(text) → string | null
+    Tests text against FOLDER_MAP array (ordered most-specific first).
+    Uses word-boundary regex (\b) for single words to prevent substring collisions.
+    Returns first matching folder key (e.g. 'school/cafeteria').
+  
+  resolveSceneImage(text) → { folder, imageUrl } | null
+    Combines resolveLocationFolder + getSceneImageUrl.
+    Called from StoryScreen with either location tag text or narrator text.
+
+  FOLDER_MAP covers 50 specific sub-locations across 5 categories:
+    school/: cafeteria, classroom, science_lab, locker_room, stairwell, gymnasium, rooftop, library, bathroom, hallway
+    road/: military_blockade, traffic_jam, collapsed_bridge, gas_station_road, evacuation_route, overgrown_street, rainy_street, foggy_road, tunnel, abandoned_highway
+    grocery/: looted_aisles, freezer_section, cashier_area, emergency_supply_corner, shattered_entrance, dark_backroom, storage_room, parking_lot, full_stock_store, abandoned_store
+    room/: quarantine_room, generator_room, bloody_room, emergency_red_room, candle_lit_room, barricaded_room, flooded_room, infected_room, abandoned_room, survivor_room
+    house/: collapsed_house, barricaded_house, living_room, kitchen, bedroom, bathroom, basement, attic, garage, backyard
+
+===============================================================================
+SECTION 12: LIVING ENTITY SYSTEM (LES + LES v2)
+===============================================================================
+
+The Living Entity System transforms NPCs from simple dialogue generators into
+entities with memory, emotion, goals, knowledge, and behavioral fingerprints.
+It runs in parallel with the main AI call and injects entity context into prompts.
+
+LES v1 Tables (db version 5): entity_souls, entity_emotions, entity_memories, entity_knowledge, entity_decisions
+LES v2 Tables (db version 6): entity_world_models, entity_goal_hierarchy, entity_fingerprints, entity_rel_graph
+
+LES PRESETS IN THE SYSTEM PROMPT (positions 15-24 in getGenreSystemPrompt):
+  entity_consciousness      — entity self-awareness rules
+  entity_agency             — autonomous decision making
+  entity_emotion_rules      — emotional state tracking
+  entity_memory_recall      — how entities remember
+  entity_deep_knowledge     — knowledge base behavior
+  entity_world_model        — entity's model of the world
+  entity_social_intelligence — social dynamics
+  entity_choice_explosion   — rich choice generation
+  entity_behavioral_fingerprint — speech quirks/patterns
+  entity_relationship_web   — relationship tracking
+
+LES TAGS (parsed by tagParser, handled by entityTagHandler):
+  /entity_emotion:uid:emotion:intensity/ → entityEmotions array
+  /entity_decision:uid:type:reason/      → entityDecisions array
+  /entity_reject_mc:uid:reason/          → entityRejections array
+  /entity_accept_mc:uid:reason/          → entityAcceptances array
+  /entity_memory:uid::content/           → entityMemories array
+
+ENTITY SOUL (the core LES record):
+  acceptance_state: stranger → suspicious → cautious → neutral → warm → bonded → devoted
+                             ↘ hostile ↘ broken (negative path)
+  mc_trust_score, mc_respect_score, mc_affection_score, mc_resentment_score (0-100)
+  will_betray_mc_if, will_protect_mc_if — conditional triggers
+  decision_style: 'impulsive'|'calculated'|'emotional'|'pragmatic'|'idealistic'|'survivalist'
+  conflict_style: 'aggressive'|'passive'|'manipulative'|'diplomatic'|'avoidant'|'assertive'
+
+LES FLOW PER SCENE (in orchestrationService.generateNextScene):
+  1. buildSceneEntityContext(novelId, timelineId) → entity soul blocks injected into user prompt
+  2. buildDeepSceneContext(novelId, timelineId) → LES v2 data (fingerprints, world models)
+  3. After AI generation: handleEntityTags(parsed.entityEmotions, ...) → updates DB
+  4. evolveEntityPersonality(novelId, entityUid) → gradual personality drift
+  5. checkBreakthroughCondition(novelId, entityUid) → trauma/growth events
+  6. witnessEvent(novelId, entityUid, eventText) → entity observes scene, may gossip
+
+===============================================================================
+SECTION 13: SCENE IMAGE SYSTEM
+===============================================================================
+
+PURPOSE: Display contextual environment images inside the chat bubble stream.
+Images are local assets bundled with the app — no CDN, no AI generation.
+
+ASSET LOCATION: artifacts/eden-novel/src/assets/
+  50 folders, 1 image per folder, image named after folder.
+  Example: src/assets/school/cafeteria/cafeteria.png
+  Categories: school/ (10), road/ (10), grocery/ (10), room/ (10), house/ (10)
+
+HOW IT WORKS:
+  1. sceneImageService.ts loads ALL images synchronously at module init (eager glob)
+  2. FOLDER_MAP defines 50+ keyword arrays → folder mappings
+  3. All keywords compiled to regex at startup (word-boundary for single words)
+  4. resolveSceneImage(text) → { folder, imageUrl } | null
+
+  IN StoryScreen.tsx (inside processParsedOutput):
+  Priority 1: parsed.locationChange (AI's /location_change:X/ tag)
+  Priority 2: Narrator text concatenated (fallback keyword scan)
+  Dedup: only show if folder !== lastSceneImageFolderRef.current
+  On new location: dispatch ADD_BUBBLE { isSceneImage: true, sceneImageUrl, content: folder }
+
+RENDERING:
+  SceneImageBubble component: full-width image with semi-transparent folder label overlay.
+  Styled dark to match messenger aesthetic.
+
+TO ADD MORE IMAGES:
+  1. Create src/assets/{category}/{location_name}/ folder
+  2. Drop one image named {location_name}.{ext} into it
+  3. Add a new entry to FOLDER_MAP in sceneImageService.ts
+  4. No code changes needed — Vite picks up new assets automatically via eager glob
+
+===============================================================================
+SECTION 14: TTS (TEXT-TO-SPEECH) SYSTEM
+===============================================================================
+
+ARCHITECTURE:
+  Browser → POST /nova/tts → tts-microservice/main.py (Python, port 8000)
+  → AWS Bedrock Nova Sonic → base64 PCM audio → Browser → WebAudio API → speakers
+
+PROXY: Vite dev server proxies /nova → http://localhost:8000 (vite.config.ts)
+
+tts-microservice/main.py:
+  Python FastAPI/aiohttp server on port 8000.
+  POST /nova/tts: accepts {text, speaker, isNarrator, voice}
+  Calls Amazon Bedrock Nova Sonic (InvokeModelWithBidirectionalStream)
+  Returns {audioChunks: string[]} — base64-encoded 16kHz mono PCM chunks
+
+novaSonicService.ts:
+  Frontend singleton. Handles fetch, PCM decode, and audio queue.
+  Audio: 16kHz mono 16-bit signed PCM, decoded to WebAudio AudioBuffer.
+  Deduplication: Set<bubbleId> prevents re-reading on re-renders.
+  Opt-in: isTtsEnabled() reads localStorage['eden_settings'].novaTtsEnabled
+
+voiceAssignmentService.ts:
+  VOICE_POOL = ['alloy', 'echo', 'fable', 'onyx', 'shimmer', 'nova']
+  Hash-based voice per character — same character always gets same voice.
+  Cached in localStorage['voice_assignments_{novelId}'].
+
+TTS IS OPT-IN. User enables in settings (novaTtsEnabled must be true in localStorage).
+Auth: BEDROCK_API_KEY Replit Secret (also stored as bedrock_api_key in localStorage).
+
+===============================================================================
+SECTION 15: COMPLETE LOCALSTORAGE KEY REFERENCE
+===============================================================================
+
+Key                              What it stores
+---                              --------------
+ai_provider                      Current AI provider string ('grok'|'gemini'|'openai'|'claude'|'deepseek'|'huggingface'|'nova'|'bedrock')
+selected_model                   Current model ID string
+hf_token                         HuggingFace access token
+grok_api_key                     Grok (xAI) API key
+gemini_api_key                   Google Gemini API key
+openai_api_key                   OpenAI API key
+claude_api_key                   Anthropic Claude API key
+deepseek_api_key                 DeepSeek API key
+bedrock_api_key                  Amazon Bedrock Mantle API key (also used for Nova TTS)
+eden_settings                    JSON: AppContext settings (theme, bubbleDelay, maxTokens, temp, textSize, pilotSensitivity, novaTtsEnabled, autoChapterEvery)
+eden_bubbles_{novelId}           JSON: last 150 bubbles for the active novel (session restore)
+eden_choices_{novelId}           JSON: choiceMapRef — label → {label, roleplayText} per novel
+voice_assignments_{novelId}      JSON: character name → TTS voice string
+
+No secrets are stored here — all keys above are user-facing settings, tokens they've entered, or derived game state. The bedrock_api_key is a BEARER token for Bedrock Mantle, not an AWS IAM credential.
+
+===============================================================================
+SECTION 16: ROUTING (App.tsx + GuardedRoutes)
+===============================================================================
+
+Router: Wouter (NOT React Router). Uses <Switch> + <Route>.
+
+GUARD LOGIC (GuardedRoutes component in App.tsx):
+  1. No provider selected → redirect to /provider-select
+  2. Provider = Grok → skip API key check (key can be in env var) → allow /novels
+  3. Provider = Gemini/OpenAI/Claude/DeepSeek/Bedrock/Nova → check getApiKey() → /api-key-setup if missing
+  4. Provider = HuggingFace → check hfToken → /token-setup if missing → check selectedModel → /model-selection if missing
+  5. All checks pass → routes work normally
+
+ROUTES:
+  /provider-select              — ProviderSelectionScreen (choose AI provider)
+  /api-key-setup                — ApiKeySetupScreen (enter API key)
+  /token-setup                  — HFTokenScreen (HuggingFace token)
+  /model-selection              — ModelSelectionScreen (HF model browser)
+  /novels                       — NovelSelectionScreen (novel library)
+  /genre-picker                 — GenrePickerScreen (20 genres + novel creation form)
+  /story/:novelId               — StoryScreen (THE GAME)
+  /settings                     — SettingsScreen (app settings + Bedrock model picker)
+  /chapters/:novelId            — ChapterHistoryScreen
+  /timeline/:novelId            — TimelineBranchScreen
+  /                             — NovelSelectionScreen (root redirect)
+
+===============================================================================
+SECTION 17: SCREENS SUMMARY
+===============================================================================
+
+ProviderSelectionScreen.tsx:
+  8 provider cards (HuggingFace, Grok, Gemini, OpenAI, Claude, DeepSeek, Nova, Bedrock)
+  Each card: icon, name, description, features[] array, recommended badge
+  Bedrock card features: 'Qwen · Mistral · DeepSeek · Moonshot', 'NVIDIA · GLM · Writer · MiniMax · Gemma', 'ABSK API key — no IAM needed', 'Streaming · Long context support'
+  On select: modelService.setProvider(id) → navigate based on provider requirements
+
+ApiKeySetupScreen.tsx:
+  Text input for API key. Shows which provider is active.
+  On save: modelService.saveApiKey(provider, key)
+  For Bedrock: shows "ABSK API Key" label, links to Bedrock Mantle docs
+
+HFTokenScreen.tsx:
+  HuggingFace token entry + link to hf.co/settings/tokens
+  On save: modelService.saveToken(token) → navigate to /model-selection
+
+ModelSelectionScreen.tsx:
+  Lists RECOMMENDED_MODELS from constants.ts
+  Also fetches available HF models from HF API
+  On select: modelService.selectModel(modelId)
+
+NovelSelectionScreen.tsx:
+  Shows all novels from IndexedDB sorted by last_played_at
+  Each card: title, genre badge, chapters, word count, last played date
+  "New Novel" button → /genre-picker
+  Long press / delete button → removeNovel(id) with confirmation
+
+GenrePickerScreen.tsx:
+  20-genre grid with color-coded cards
+  On genre select → opens creation form:
+    MC Name (required), World Name, Story Hook/Seed (textarea)
+    Starting Skills: 8 genre-specific skills to allocate points among
+    MC Traits: personality, attitude, risk tolerance, altruism
+    Starting Location: text input (pre-filled from genreStartingLocations)
+  On submit: novelService.startNewNovel() → navigate to /story/:novelId
+
+StoryScreen.tsx:
+  See Section 9 above — this is the full game screen.
+
+SettingsScreen.tsx:
+  Theme selector, bubble delay, max tokens, temperature, text size, pilot sensitivity
+  Bedrock section: grouped model picker (BEDROCK_GROUPS + BEDROCK_MODELS)
+  TTS toggle, voice test button
+  Cloud sync: checkMongoConnection() + syncNovelToMongo()
+  On Bedrock model select: modelService.selectBedrockModel(modelId)
+
+ChapterHistoryScreen.tsx:
+  Lists all chapters for a novel from IndexedDB
+  Each chapter: title, summary, chapter number, date, character count
+  Read-only view of past chapter summaries
+
+TimelineBranchScreen.tsx:
+  Shows timeline branches as a tree
+  Each branch: label, parent, branch point chapter
+  Allows selecting a branch (future feature)
+
+LoginScreen.tsx:
+  Google OAuth sign-in button via AuthContext
+  Shows: "Sign in to save stories to the cloud, or continue as guest"
+  Guest mode: full functionality with IndexedDB only
+
+===============================================================================
+SECTION 18: PANELS
+===============================================================================
+
+All panels are slide-up bottom sheets rendered inside StoryScreen.
+Panel state: panel state variable ('characters'|'status'|'world'|'eden'|'inventory'|null)
+Animated with Framer Motion AnimatePresence.
+
+CharacterPanel.tsx:
+  Lists all characters for current novel from IndexedDB
+  Each character: CharacterAvatar (initials + color), name, role, gender, status
+  Shows relationship score to MC if available
+  LES: shows acceptance_state badge (stranger, cautious, warm, bonded, etc.)
+
+StatusPanel.tsx:
+  MC's level, rank, unspent points, all stats
+  Stats shown as StatBar components (colored bars from 0-30)
+  SkillCard list of all unlocked skills
+  "View Skill Tree" button → SkillTreeOverlay
+
+WorldPanel.tsx:
+  Current location, arc, time of day, weather, day number
+  World events list (last 20)
+  Active factions
+  Established locations
+  All read from worldStateService.loadWorldState()
+
+AskEdenPanel.tsx:
+  Text input for question about the story
+  On submit: askEdenService.askEden(novelId, timelineId, question)
+  Shows Eden's answer in a styled response bubble
+
+InventoryPanel.tsx:
+  MC's items list (from inventoryDB)
+  Currency + currency label
+  Items shown as cards with quantity badges
+
+===============================================================================
+SECTION 19: OVERLAYS
+===============================================================================
+
+LevelUpOverlay.tsx:
+  Full-screen celebration shown when pendingLevelUp !== null in StoryContext
+  Shows: old level → new level, old rank → new rank
+  Animated stat increases with before/after values
+  New skill card with name, description, rarity, evolution hint
+  Stat allocation section: spend unspent_points
+    Each stat has +/- buttons, shows current value and cap (30)
+    On confirm: progressionService.spendStatPoints()
+  Dismiss: clears pendingLevelUp from StoryContext
+
+SkillTreeOverlay.tsx:
+  Full-screen skill tree browser
+  Shows skill_tree_nodes for current MC
+  Grouped by path_name
+  Locked/unlocked visual states
+  Required level shown on locked nodes
+
+===============================================================================
+SECTION 20: COMPONENTS
+===============================================================================
+
+chat/MessageBubble.tsx:
+  Right-aligned (isUser=true) or left-aligned (speaker exists) chat bubble
+  Blue background for user, character bubble_color for NPC
+  Shows speaker name label above NPC bubbles
+  Animated entry with Framer Motion
+
+chat/NarratorBubble.tsx:
+  Dark background, full-width narrative prose bubble
+  Italic text rendering
+  Animated entry
+
+chat/SceneImageBubble.tsx:
+  Full-width image display
+  Semi-transparent bottom gradient overlay with location label
+  Rounded corners, dark theme styling
+
+chat/EnvironmentBubble.tsx:
+  Shows environment images from environmentImageService (older system, less used now)
+
+chat/CharacterAvatar.tsx:
+  Circular avatar with initials and background color
+  Uses portraitService for initials and color
+
+chat/TypingIndicator.tsx:
+  Three animated dots (bubble animation)
+  Shown when isGenerating = true
+
+choice/ChoiceButton.tsx:
+  Styled button for each choice option
+  On click: calls handleAction(choice)
+  Shows label text (NOT roleplayText — that's shown in the user bubble after selection)
+
+choice/CustomActionInput.tsx:
+  Free-text input for custom player actions
+  On submit: calls handleAction(customText)
+
+common/LoadingOverlay.tsx:
+  Full-screen loading state with animated spinner + message text
+
+common/AnimatedPanel.tsx:
+  Wrapper with Framer Motion slide animation for bottom panels
+
+common/ConnectionChip.tsx:
+  Small status indicator (connected/disconnected) for AI provider
+
+common/GenreBadge.tsx:
+  Colored badge showing genre name with genre.color tint
+
+minigames/ (6 minigame components):
+  MinigameWrapper.tsx      — outer container, pass/fail callback
+  QTEMinigame.tsx          — quick time event (timing bar)
+  CombatMinigame.tsx       — turn-based combat
+  DialogueMinigame.tsx     — conversation choice puzzle
+  MemoryMinigame.tsx       — memory matching
+  NegotiationMinigame.tsx  — offer/counter negotiation
+  StealthMinigame.tsx      — stealth timing challenge
+  ExamMinigame.tsx         — knowledge quiz
+  shouldTriggerMinigame() in minigameService.ts decides when to activate
+
+progression/RankBadge.tsx  — styled badge with rank name
+progression/SkillCard.tsx  — skill display card (name, description, rarity, evolution)
+progression/StatBar.tsx    — colored progress bar for stat display
+
+ui/ (40+ shadcn-style components):
+  button, input, label, select, slider, switch, tabs, dialog, sheet,
+  badge, card, accordion, toast, toaster, etc.
+  These are standard shadcn/ui components, largely untouched.
+
+===============================================================================
+SECTION 21: COMPLETE DATA FLOW — ONE PLAYER ACTION
+===============================================================================
+
+1. Player sees choices from previous AI response
+2. Player clicks a ChoiceButton with label "Ask about the scar"
+3. StoryScreen.handleAction("Ask about the scar") fires
+4. Looks up choiceMapRef["Ask about the scar"] → {roleplayText: "Where'd you get that?"}
+5. sanitizePlayerBubbleText("Where'd you get that?") → no warning (passes check)
+6. dispatch ADD_BUBBLE {content: "Where'd you get that?", isUser: true}
+   → Blue right-aligned bubble appears in chat
+7. dispatch SET_GENERATING(true) → choice buttons disappear, input locked
+8. dispatch INCREMENT_ACTION → actionCount goes from N to N+1
+9. If actionCount >= 20 → closeChapterAndBeginNext() fires first
+10. generateNextScene(novelId, timelineId, mcUid, mcName, genre, "Ask about the scar", callbacks, maxTokens, temperature) called
+11. Inside generateNextScene:
+    a. Load novel record
+    b. analyzeHook(storySeed) → buildTimelineConstraint if regression story
+    c. isLargeContextProvider() → true (using Grok/Bedrock/etc.)
+    d. buildFullGrokContext(novelId, timelineId) → 10 parallel IndexedDB reads → big context string
+    e. Load all characters → build intro nudge if needed
+    f. buildSceneEntityContext(novelId, timelineId) → entity soul data for context
+    g. Build choiceFormatReminder string
+    h. Construct user prompt: context + timeline constraint + entity context + choiceFormatReminder + "PLAYER ACTION: Ask about the scar"
+    i. presetManager.getGenreSystemPrompt(genre) → 24-preset system prompt
+    j. modelService.generateStream(systemPrompt, userPrompt, {maxTokens, temperature})
+    k. For each token yielded: callbacks.onToken(token) → dispatch UPDATE_STREAMING(token)
+       → Streaming preview bar updates in real time
+    l. Full text assembled character by character
+    m. If no /choice/ found → inject fallback choices
+    n. parseNarrativeTags(fullText) → TagParseResult
+    o. If /location_change:rooftop/ → updateWorldStateFields({current_location: 'rooftop'})
+    p. If /level_up:true/ → triggerLevelUp() → callbacks.onLevelUp(result)
+    q. If /new_character:Mira|female|ally|.../ → createCharacter() + initEntitySoul()
+    r. entityTagHandler processes entity emotion/decision tags
+    s. evolveEntityPersonality, witnessEvent, checkBreakthroughCondition
+    t. recordMemory(novelId, timelineId, cleanText.slice(0,300), 60, [genre])
+    u. incrementScene(novelId)
+12. StoryScreen.processParsedOutput(fullText) fires:
+    a. parseNarrativeTags(fullText) again (or use cached result)
+    b. parseBubbles(cleanText) → [{speaker, content, isNarrator}]
+    c. For each bubble: dispatch ADD_BUBBLE with character's bubble_color
+    d. Resolve scene image: resolveSceneImage(parsed.locationChange || narratorText)
+       If new folder → dispatch ADD_BUBBLE {isSceneImage: true, sceneImageUrl, content: folder}
+    e. dispatch SET_INTERACTION {choices: parsed.choiceOptions, interactionMode: 'decision'}
+    f. Update choiceMapRef with new choice label → roleplayText mappings
+    g. Persist new choice map to localStorage
+13. dispatch SET_GENERATING(false) → choice buttons appear with new options
+14. dispatch FINISH_STREAMING → streaming preview bar clears
+15. saveBubblesToStorage(bubbles) → localStorage['eden_bubbles_' + novelId] = last 150 bubbles
+16. If pendingLevelUp → LevelUpOverlay renders over everything
+17. If pilotMode → after delay, pilotService.makePilotDecision() → handleAction(autoChoice)
+18. TTS: useEffect watches for new bubbles → novaSonicService.speakBubble() for each new one
+
+===============================================================================
+SECTION 22: HOW TO ADD A NEW GENRE
+===============================================================================
+
+Step 1: Create two preset files
+  src/presets/{genre_id}_genre.ts
+    export default `...genre-specific narrative rules, atmosphere, lore...`
+  src/presets/{genre_id}_progression.ts
+    export default `...rank names, stat themes, skill aesthetics for this genre...`
+
+Step 2: Add to GENRES in src/core/constants.ts
+  { id: 'my_genre', name: 'My Genre', icon: '🔮', description: '...', color: '#hex' }
+
+Step 3: Add to RANK_NAMES in src/core/constants.ts
+  my_genre: ['Rank 1', 'Rank 2', ... (15 ranks)]
+  (or map to an existing rank set: my_genre: RANK_NAMES['default'])
+
+Step 4: Add to GENRE_STATS in src/core/genreStats.ts
+  my_genre: ['Stat1', 'Stat2', 'Stat3', 'Stat4', 'Stat5', 'Stat6', 'Stat7']
+
+Step 5: Add to SKILL_FALLBACKS in src/core/genreStats.ts
+  my_genre: ['SkillName1', 'SkillName2', ... (7 fallback skills)]
+
+Step 6: Add to GENRE_STARTING_SKILLS in src/core/genreStartingSkills.ts
+  my_genre: [8 StartingSkillDef objects with name, description, icon, max]
+
+Step 7: Add starting location to src/core/genreStartingLocations.ts
+  my_genre: 'The starting location description'
+
+Step 8: Add skill paths to src/core/genreSkillPaths.ts (optional)
+
+That's it. presetManager.getGenreSystemPrompt('my_genre') will automatically
+include {my_genre}_genre and getSkillGenerationPrompt will use {my_genre}_progression.
+
+===============================================================================
+SECTION 23: HOW TO ADD A NEW PRESET
+===============================================================================
+
+Create the file:
+  src/presets/my_preset.ts
+  export default `...your prompt rules here...`
+
+To include it in the main story system prompt:
+  Edit src/services/presetManager.ts → getGenreSystemPrompt()
+  Add 'my_preset' to the basePresets array at the desired position.
+  ORDER MATTERS — earlier = higher priority in the AI's context.
+  Presets are joined with '\n---\n' separator.
+
+To include it in other prompts:
+  Add to the relevant stackPresets() call in presetManager.ts.
+
+To inject it only for certain providers:
+  if (isGrok) basePresets.push('grok_content_policy');  ← existing example
+  Do the same pattern for other conditional presets.
+
+===============================================================================
+SECTION 24: VITE CONFIG AND BUILD NOTES
+===============================================================================
+
+vite.config.ts requires:
+  PORT env var (default: 5173 if not set, but Start Application sets PORT=5000)
+  BASE_PATH env var (default: '/', set in .replit-artifact/artifact.toml)
+
+The /nova proxy:
+  server.proxy['/nova'] → target: `http://localhost:${TTS_SERVER_PORT || 8000}`
+  This means TTS microservice must be running when running in dev.
+
+import.meta.glob usage:
+  sceneImageService.ts: '../assets/**/*.{png,jpg,jpeg,webp}' (eager: true)
+  presetManager.ts: '../presets/**/*.ts' (eager: true)
+  Both use eager loading — synchronous, no async, no race conditions.
+
+Tailwind CSS v4:
+  Config is in the CSS file itself (PostCSS), not tailwind.config.js.
+  Theme overrides go in index.css.
+  If adding new Tailwind utilities, add to index.css or use @layer.
+
+TypeScript strict mode:
+  strict: true, noUncheckedIndexedAccess: true, exactOptionalPropertyTypes: true
+  This means arr[0] returns T | undefined (not T).
+  Optional properties cannot be assigned undefined unless the type includes undefined.
+  All code must be fully typed — no 'any' unless absolutely necessary.
+
+===============================================================================
+SECTION 25: IMPORTANT ARCHITECTURAL RULES (DO NOT VIOLATE)
+===============================================================================
+
+1. NO SERVER-SIDE DB for story data.
+   All story state (novels, characters, scenes, chapters, memories, progression) → IndexedDB via Dexie.
+   The API server (artifacts/api-server/) is ONLY for optional MongoDB cloud backup sync.
+
+2. NO BACKEND PROXY for AI calls (except Nova TTS at /nova/tts).
+   All AI calls go directly from the browser to provider APIs.
+   CORS is their problem — if a provider blocks browser calls, choose a different provider.
+
+3. NEVER write MC dialogue.
+   The MC is the player. AI must NEVER generate [MCName]: "dialogue" lines.
+   NEVER put words in the MC's mouth.
+
+4. NEVER add comments to TypeScript files.
+   The user preference explicitly states no comments in code files.
+
+5. NEVER rewrite working code.
+   Make targeted additions/extensions only. If existing code works, leave it alone.
+
+6. ALWAYS persist choice roleplay text in choiceMapRef.
+   The label (shown in choice button) and the roleplayText (shown in player bubble) are different.
+   The choiceMapRef maps label → {label, roleplayText} and persists to localStorage.
+
+7. PRESET ORDER MATTERS.
+   Adding a new preset at position 1 gives it maximum priority.
+   Adding it at the end gives it minimum priority (may be truncated in short context windows).
+   The genre preset is at position 10 — all base rules come before it.
+
+8. SCENE IMAGES use eager glob.
+   Never switch to dynamic async imports for scene images.
+   Eager loading ensures images are ready before the first scene fires.
+
+9. CHOICE FORMAT IS ABSOLUTE.
+   Every /choice/ line must be: /choice/ [description] -> "ACTUAL WORDS OR ACTION"
+   The -> text is rendered VERBATIM as the player's blue speech bubble.
+   This is enforced in: base_narrator.ts, messenger_bubble_ui.ts, orchestrationService.ts
+   (via choiceFormatReminder injected into user prompts), story_opening_rules.ts.
+
+10. DEXIE VERSION MUST INCREMENT ON SCHEMA CHANGES.
+    When adding new IndexedDB tables or indexes, always bump the version number.
+    Always provide an upgrade() function if modifying existing tables.
+    Never remove existing version definitions — they're needed for migration chains.
+
+===============================================================================
+SECTION 26: DEBUGGING GUIDE
+===============================================================================
+
+AI not generating?
+  Check browser console for: [MODEL REQUEST] <modelId> | provider: <p>
+  If no log → generateStream() isn't being called. Check isGenerating state.
+  If log + no response → network error or API key issue.
+
+Choice format broken (descriptions instead of speech)?
+  Console.warn "[Eden] Player bubble may be a meta-description: X" means sanitizePlayerBubbleText caught it.
+  Root fix: check that the AI is following the /choice/ -> "..." format.
+  The choiceFormatReminder should appear in the user prompt just before "PLAYER ACTION:".
+
+NPC looping?
+  Check: npc_conversation_intelligence preset is loaded (position 3 in basePresets).
+  Check: scene_awareness_engine's NPC ANTI-REPETITION MANDATE is present.
+
+Scene images not appearing?
+  Check: resolveSceneImage() in browser console — add a log inside sceneImageService.
+  Check: the location text matches something in FOLDER_MAP.
+  Check: the asset exists at src/assets/{folder}/{folderName}.{ext}.
+
+TTS not working?
+  Check: localStorage['eden_settings'].novaTtsEnabled === true
+  Check: TTS microservice is running (port 8000)
+  Check: bedrock_api_key is set in localStorage
+  Check: novaSonicService.alreadySpoken — if the bubbleId is there, it won't re-read
+
+Bedrock models not loading in settings?
+  BEDROCK_MODELS is imported directly from bedrockService.ts in SettingsScreen.tsx.
+  Any new model added to BEDROCK_MODELS appears automatically — no other change needed.
+
+IndexedDB schema version issue after adding tables?
+  Check db.ts version number — must be higher than current version in the browser.
+  Open browser DevTools → Application → IndexedDB → EdenNovelDB → check version number.
+  If stuck: clear IndexedDB in DevTools → reload (CAUTION: erases all story data).
+
+TypeScript errors?
+  Run: pnpm run typecheck from monorepo root.
+  Most common: noUncheckedIndexedAccess — arr[0] returns T | undefined, guard it.
+  exactOptionalPropertyTypes — { x?: string } cannot be assigned undefined for x explicitly.
+
+===============================================================================
+SECTION 27: COMPLETE IMPORT GRAPH (WHO IMPORTS WHAT)
+===============================================================================
+
+StoryScreen.tsx imports:
+  Context: useStory, useProgression, useAppSettings, useModel
+  Services: loadNovel, incrementActionCount, resetActionCount (novelService)
+            generateNextScene, generateNovelOpening, isMCSpeaker, applyParsedEffects (orchestrationService)
+            orchestrateScene (audioOrchestrator)
+            assignVoice (voiceAssignmentService)
+            closeChapterAndBeginNext (chapterService)
+            makePilotDecision, PILOT_PAUSE_REASONS (pilotService)
+            presetManager
+            novaSonicService
+            resolveSceneImage (sceneImageService)
+            companionNarratorService
+  Database: getProgression, updateProgression (progressionDB)
+            addItem, removeItem (inventoryDB)
+            updateRelationship, applyRelationshipDelta (characterDB)
+            addScene, getScenesByNovel, countScenesInChapter (sceneDB)
+            getLastChapter (chapterDB)
+            loadWorldState (worldStateService)
+            getCharactersByNovel (characterDB)
+  Parsers: parseNarrativeTags, parseBubbles (tagParser)
+  Utils: generateId (utils)
+  Components: MessageBubble, NarratorBubble, SceneImageBubble, EnvironmentBubble, TypingIndicator
+              ChoiceButton, CustomActionInput
+              CharacterPanel, StatusPanel, WorldPanel, AskEdenPanel, InventoryPanel
+              LevelUpOverlay, SkillTreeOverlay, LoadingOverlay
+
+orchestrationService.ts imports:
+  modelService, presetManager, worldStateService, memoryService, grokContextBuilder
+  tagParser, characterDB, inventoryDB, sceneDB, chapterService, progressionService
+  novelService, portraitService, novel_opening_engine
+  entityContextBuilder, entityTagHandler, entitySoulService, entityAgencyService
+  entityDeepContextBuilder, entityRumorNetwork, entityEvolutionService, entitySoulDB
+
+modelService.ts imports:
+  bedrockService (bedrockStream, bedrockGenerateText, bedrockTestConnection, BEDROCK_DEFAULT_MODEL)
+
+presetManager.ts imports:
+  modelService (to check provider for grok_content_policy)
+
+grokContextBuilder.ts imports:
+  db (direct Dexie access — reads all tables directly)
+
+===============================================================================
+SECTION 28: WHAT CLAUDE CODE SHOULD NEVER DO IN THIS CODEBASE
+===============================================================================
+
+1. Do NOT add a server-side database for story content.
+2. Do NOT add a backend API for game state.
+3. Do NOT use React Router — this project uses Wouter.
+4. Do NOT add comments to TypeScript files (user preference).
+5. Do NOT rewrite existing working code — make targeted additions only.
+6. Do NOT generate MC dialogue in any AI prompt or output processing.
+7. Do NOT add new npm packages without checking if a similar tool already exists.
+8. Do NOT use dynamic async imports for the scene image system (must stay eager).
+9. Do NOT change the Dexie schema without incrementing the version number.
+10. Do NOT store sensitive credentials anywhere except localStorage (user-entered) or Replit Secrets (env vars).
+11. Do NOT add TypeScript 'any' types — use proper typing. noUncheckedIndexedAccess is on.
+12. Do NOT move the choice format reminder injection from the user prompt — it must stay close to "PLAYER ACTION:" for maximum recency effect.
+
+===============================================================================
+END OF EDEN NOVEL SYSTEM GUIDE
+Generated from full codebase scan — May 2026
+This file covers: 19 DB tables, 8 AI providers, 35 Bedrock models, ~60 presets,
+10 screens, 5 panels, 2 overlays, 50 scene image folders, complete data flow,
+complete import graph, and all architectural decisions.
+===============================================================================

@@ -1,0 +1,295 @@
+IMPORTANT:
+The Eden Novel narrator backend is STILL failing with HTTP 500 during narrator preview generation.
+
+DO NOT rewrite:
+
+* narrator queue
+* narrator playback system
+* StoryContext integration
+* HTMLAudioElement playback
+* preview architecture
+
+The frontend architecture is already correct.
+
+The issue is specifically narrator backend generation and websocket/TTS handling.
+
+=========================================================
+CURRENT ERROR
+=============
+
+Browser console:
+
+```txt id="a1x7pc"
+POST /api/tts/preview
+500 (Internal Server Error)
+```
+
+Frontend location:
+
+```txt id="m8v2yd"
+companionNarratorService.ts:164
+```
+
+=========================================================
+IMPORTANT
+=========
+
+STOP GUESSING.
+
+I want FULL runtime debugging and FULL console logging for ALL stages.
+
+=========================================================
+NEW ARCHITECTURE REQUIREMENT
+============================
+
+Create a dedicated Python narrator microservice.
+
+Research strongly indicates:
+
+* Python edge-tts is significantly more stable
+* Node websocket implementations are unreliable
+* Microsoft websocket requirements changed
+* Sec-MS-GEC changes broke many npm packages
+
+The ORIGINAL Python prototype already worked.
+
+=========================================================
+TARGET ARCHITECTURE
+===================
+
+Frontend
+↓
+Node backend
+↓
+Python TTS microservice
+↓
+edge-tts Python
+↓
+temporary MP3
+↓
+base64 response
+↓
+frontend playback
+
+=========================================================
+CREATE
+======
+
+Create:
+
+```txt id="v3k9qp"
+/tts-microservice/main.py
+```
+
+Use:
+
+* FastAPI
+  OR
+* Flask
+
+=========================================================
+INSTALL
+=======
+
+Install:
+
+```bash id="q7r1ws"
+pip install edge-tts fastapi uvicorn
+```
+
+=========================================================
+WORKING REFERENCE SNIPPET
+=========================
+
+THIS PYTHON IMPLEMENTATION ALREADY WORKED:
+
+```python id="d5n8mx"
+import edge_tts
+import asyncio
+import tempfile
+
+temp_path = tempfile.mktemp(".mp3")
+
+async def generate_voice():
+
+    communicate = edge_tts.Communicate(
+        text=text,
+        voice=voice
+    )
+
+    await communicate.save(temp_path)
+
+asyncio.run(generate_voice())
+```
+
+Use this exact logic as the foundation.
+
+=========================================================
+IMPORTANT VOICES
+================
+
+These MUST work:
+
+* en-US-AriaNeural
+* en-US-GuyNeural
+* en-US-JennyNeural
+* en-US-DavisNeural
+* en-GB-RyanNeural
+* en-GB-SoniaNeural
+
+=========================================================
+IMPLEMENT ENDPOINTS
+===================
+
+POST /preview
+
+Accept:
+
+```json id="q9x4ph"
+{
+  "voice": "en-US-AriaNeural"
+}
+```
+
+Return:
+
+```json id="n2m7zr"
+{
+  "audioBase64": "..."
+}
+```
+
+=========================================================
+POST /speak
+===========
+
+Accept:
+
+```json id="k6p1dw"
+{
+  "text": "string",
+  "voice": "en-US-AriaNeural"
+}
+```
+
+Return:
+
+```json id="s4v8ct"
+{
+  "audioBase64": "..."
+}
+```
+
+=========================================================
+IMPORTANT GENERATION FLOW
+=========================
+
+1. Generate temporary MP3
+2. Read MP3 bytes
+3. Convert to base64
+4. Return JSON response
+5. Cleanup temp file AFTER response preparation
+
+=========================================================
+MANDATORY DEBUG LOGGING
+=======================
+
+ADD CONSOLE LOGS FOR EVERYTHING.
+
+I want FULL logs for:
+
+```txt id="w1z5rm"
+[TTS SERVER START]
+[TTS REQUEST RECEIVED]
+[VOICE SELECTED]
+[TEXT RECEIVED]
+[TEMP FILE CREATED]
+[EDGE_TTS START]
+[EDGE_TTS CONNECT]
+[EDGE_TTS GENERATING]
+[EDGE_TTS SUCCESS]
+[MP3 EXISTS CHECK]
+[MP3 FILE SIZE]
+[READING MP3]
+[BASE64 CONVERT START]
+[BASE64 CONVERT SUCCESS]
+[RESPONSE SENDING]
+[CLEANUP START]
+[CLEANUP SUCCESS]
+[FULL ERROR STACK TRACE]
+```
+
+=========================================================
+IMPORTANT
+=========
+
+Do NOT suppress errors.
+
+Print FULL exception stack traces.
+
+I want:
+
+* exact failing line
+* exact runtime error
+* exact edge-tts failure
+* exact temp file issue
+* exact websocket issue
+
+=========================================================
+NODE BACKEND TASK
+=================
+
+Node backend should become a thin bridge only.
+
+Node:
+↓
+calls Python microservice
+↓
+gets audioBase64
+↓
+returns to frontend
+
+=========================================================
+IMPORTANT PLAYBACK RULES
+========================
+
+Playback must:
+
+* stay internal
+* use HTMLAudioElement
+* use audio blobs/object URLs
+* NOT open external MP3 players
+* work on Web
+* work on APK
+* work on EXE
+
+=========================================================
+IMPORTANT PREVIEW RULES
+=======================
+
+Preview must:
+
+* bypass narrator queue
+* interrupt previous preview
+* never enter narrator history
+* never affect autoplay queue
+* cache previews after first generation
+
+=========================================================
+DO NOT BREAK
+============
+
+* narrator queue
+* narrator autoplay
+* narrator-only mode
+* all-dialogue mode
+* StoryContext
+* Ask Eden
+* Firebase auth
+* Mongo sync
+* orchestration systems
+* pilot mode
+
+Only fix narrator backend generation and make preview voices fully operational.
+
+Run full typecheck after completion.

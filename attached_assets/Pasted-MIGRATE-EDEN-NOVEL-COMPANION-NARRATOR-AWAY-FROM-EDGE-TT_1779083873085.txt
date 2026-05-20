@@ -1,0 +1,407 @@
+MIGRATE EDEN NOVEL COMPANION NARRATOR AWAY FROM EDGE-TTS.
+
+IMPORTANT:
+We no longer want Microsoft edge-tts dependency.
+
+REMOVE:
+
+* edge-tts
+* Microsoft neural voice dependency
+* websocket-based Edge voice generation
+* browser speech synthesis fallback logic tied to edge-tts failures
+
+NEW GOAL:
+Use Mistral Voxtral directly through Amazon Bedrock Mantle API as the narrator generation pipeline.
+
+=========================================================
+CORE ARCHITECTURE
+=================
+
+Story AI Provider
+(Claude/Gemini/OpenAI/etc)
+↓
+story text generated
+↓
+Bubble added to StoryContext
+↓
+CompanionNarratorService
+↓
+POST /api/tts/speak
+↓
+Mistral Voxtral API (Bedrock Mantle)
+↓
+audio/speech generation
+↓
+frontend audio playback queue
+
+The narrator system must remain completely independent from story providers.
+
+=========================================================
+IMPORTANT BEDROCK API SHARING REQUIREMENT
+=========================================
+
+The Companion Narrator must reuse the SAME Bedrock API key already entered by the user during provider setup.
+
+DO NOT create:
+
+* separate narrator API key input
+* separate narrator authentication flow
+* second Bedrock login
+* separate narrator provider setup
+
+Architecture should work like this:
+
+User enters Bedrock API key once
+↓
+Stored in existing provider/env state
+↓
+Story generation uses Bedrock provider
+↓
+Companion Narrator automatically reuses SAME API key
+↓
+Mistral Voxtral narration works automatically
+
+=========================================================
+IMPORTANT
+=========
+
+If a Bedrock API key already exists in:
+
+* env
+* provider config
+* local settings
+* setup state
+
+…the narrator system should automatically detect and reuse it.
+
+The user should NEVER need to:
+
+* enter a second key
+* reconnect narrator separately
+* configure narrator authentication independently
+
+=========================================================
+ENV SUPPORT
+===========
+
+If BEDROCK_API_KEY exists in environment variables:
+
+* automatically use it
+
+If user entered a Bedrock API key manually:
+
+* prioritize user-entered key
+
+Support both:
+
+* env-based auth
+* runtime user auth
+
+=========================================================
+IMPORTANT
+=========
+
+DO NOT:
+
+* use edge-tts anymore
+* use Microsoft neural voices
+* use browser speech synthesis fallback
+* reconnect to current story provider
+* regenerate story content
+
+The narrator backend should ONLY:
+
+* receive final generated story bubble text
+* send it into Mistral Voxtral
+* receive audio response
+* return playable audio to frontend
+
+=========================================================
+BEDROCK MANTLE CONFIG
+=====================
+
+Use this exact OpenAI-compatible endpoint:
+
+https://bedrock-mantle.us-east-1.api.aws/v1
+
+Region:
+us-east-1
+
+Model:
+mistral.voxtral-small-24b-2507
+
+=========================================================
+WORKING PYTHON REFERENCE
+========================
+
+Use this exact structure as the reference implementation:
+
+from openai import OpenAI
+
+ABSK_API_KEY = "YOUR_KEY"
+
+MODEL = "mistral.voxtral-small-24b-2507"
+
+REGION = "us-east-1"
+
+client = OpenAI(
+api_key=ABSK_API_KEY,
+base_url=f"https://bedrock-mantle.{REGION}.api.aws/v1"
+)
+
+response = client.chat.completions.create(
+model=MODEL,
+messages=[
+{
+"role": "user",
+"content": "Narrate this scene dramatically: The rain poured across the ruined city."
+}
+],
+max_tokens=200
+)
+
+print(response)
+
+=========================================================
+BACKEND IMPLEMENTATION
+======================
+
+Create:
+
+/artifacts/api-server/src/routes/tts.ts
+
+OR
+
+/root/tts-server.js
+
+Use:
+
+* Express
+* OpenAI SDK
+* async audio-safe architecture
+* queue-safe response handling
+
+=========================================================
+ENDPOINTS
+=========
+
+POST /api/tts/speak
+
+Accept:
+
+{
+"text": "story bubble text"
+}
+
+Workflow:
+
+1. Receive generated story bubble text
+2. Automatically reuse existing Bedrock API key
+3. Send text into Mistral Voxtral
+4. Generate narrator speech/audio
+5. Return playable audio stream/base64/mp3
+
+=========================================================
+AUTO NARRATION FLOW
+===================
+
+Story provider generates story text
+↓
+Bubble added to StoryContext
+↓
+Bubble text automatically passed into Voxtral
+↓
+Same Bedrock API ecosystem reused
+↓
+Narration audio returned
+↓
+Sequential playback starts automatically
+
+=========================================================
+FRONTEND FLOW
+=============
+
+Story provider generates story
+↓
+Bubble added to StoryContext
+↓
+companionNarratorService.enqueueBubble()
+↓
+POST /api/tts/speak
+↓
+receive audio
+↓
+queue playback sequentially
+
+=========================================================
+IMPORTANT PLAYBACK RULES
+========================
+
+* sequential narration playback only
+* prevent overlapping audio
+* prevent duplicate reads
+* autoplay newly generated bubbles
+* stop immediately when narrator disabled
+* survive navigation
+* mobile compatible
+* Capacitor APK compatible
+
+=========================================================
+REMOVE OLD LOGIC
+================
+
+Remove:
+
+* edge-tts imports
+* preview generation through edge-tts
+* Microsoft voice dropdown
+* Aria/Guy/Jenny/etc dependencies
+* browser speech fallback logic
+* edge websocket handling
+
+=========================================================
+NEW NARRATOR SETTINGS
+=====================
+
+Since narration is now handled directly by Voxtral:
+
+* remove Microsoft voice selection
+* replace with narrator styles later if needed
+
+For now keep settings simple:
+
+{
+narratorEnabled: boolean,
+narratorAutoplay: boolean
+}
+
+=========================================================
+IMPORTANT PREVIEW VOICE REQUIREMENT
+===================================
+
+The Preview Voice button inside the provider setup menu MUST work and speak immediately.
+
+When the user is still setting up:
+
+* API key
+* provider
+* model
+
+…the Preview Voice button should already function and talk instantly.
+
+=========================================================
+PREVIEW BUTTON FLOW
+===================
+
+User types Bedrock API key
+↓
+User selects model
+↓
+User presses Preview Voice
+↓
+Frontend calls /api/tts/preview
+↓
+Backend automatically reuses SAME Bedrock API key
+↓
+Voxtral generates preview narration
+↓
+Preview audio instantly plays
+
+=========================================================
+PREVIEW ENDPOINT
+================
+
+Create:
+
+POST /api/tts/preview
+
+Accept:
+
+{
+"text": "Welcome back to Eden Novel."
+}
+
+Workflow:
+
+1. User presses Preview Voice
+2. Frontend calls /api/tts/preview
+3. Backend automatically uses SAME Bedrock API key
+4. Backend sends preview text to Mistral Voxtral
+5. Receive audio response
+6. Instantly play preview audio
+
+=========================================================
+IMPORTANT PREVIEW PLAYBACK RULES
+================================
+
+* preview playback must work in setup menu
+* preview playback must work in settings screen
+* preview playback must work on web
+* preview playback must work later in APK builds
+* preview playback interrupts previous preview
+* preview playback does NOT enter narration queue
+* preview playback does NOT reconnect to story providers
+* preview playback should feel instant
+
+=========================================================
+CREATE / UPDATE SERVICE
+=======================
+
+Create or update:
+
+src/services/companionNarratorService.ts
+
+Responsibilities:
+
+* queue narration
+* autoplay newly generated bubbles
+* prevent overlapping playback
+* prevent duplicate reads
+* preview playback
+* stop/resume narration
+* audio lifecycle management
+
+State:
+
+audioQueue
+isPlaying
+alreadySpoken
+currentAudio
+previewAudio
+isPaused
+
+=========================================================
+IMPORTANT TECHNICAL REQUIREMENT
+===============================
+
+Research and verify the CORRECT Voxtral speech/audio output format from Bedrock Mantle.
+
+Current implementation assumptions may still be text-only.
+
+If the current Voxtral API only returns text:
+
+* detect that clearly
+* document limitations
+* prepare architecture for future native audio output support
+
+DO NOT fake TTS with browser speech synthesis anymore.
+
+=========================================================
+GOAL
+====
+
+The final system should feel like:
+
+Story generated
+↓
+Eden narrator speaks naturally
+↓
+cinematic visual novel experience
+↓
+single Bedrock ecosystem
+↓
+no Microsoft dependency
+↓
+future-ready APK architecture
+
+Maintain Eden Novel’s premium dark cinematic atmosphere.

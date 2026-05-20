@@ -1,0 +1,2159 @@
+after you are done, update the code.md inside the artifact/eden novel with all the things you did now, also log as well the tts (scan the codebase on how it was applied):
+do all these applied all of these:
+
+
+also the choices of user must not be:
+"ask him why...etc"
+it should be instead:
+
+"why are you doing this...";
+
+
+
+then do all these:
+# REPLIT AGENT TASK: Living Entity System v2 — ULTRA UPGRADE
+
+## CONTEXT
+
+LES v1 is already implemented and working. It added soul records, emotion stacks,
+basic memory, and entity agency. This task is a PURE ADDITIVE upgrade — v2 adds
+dramatically deeper systems ON TOP of v1 without changing any v1 code.
+
+The goal: every NPC, monster, and creature must feel like they have lived an entire
+life BEFORE the MC arrived. They know things, believe things wrongly, have ongoing
+relationships with each other, pursue hidden agendas, spread rumors, lie convincingly,
+test people, love people the MC hasn't met, fear things the MC doesn't know about,
+and hold opinions about events the MC caused without knowing it.
+
+---
+
+## WHAT V2 ADDS (12 new systems)
+
+```
+SYSTEM 1:  Deep Knowledge Architecture    — 6-layer knowledge model per entity
+SYSTEM 2:  World Model                    — each entity's subjective map of reality
+SYSTEM 3:  Goal Hierarchy                 — 4-tier goal stack with conflict resolution
+SYSTEM 4:  Behavioral Fingerprint         — unique speech patterns, tells, rituals
+SYSTEM 5:  Social Intelligence Engine     — power-reading, lie-detection, manipulation
+SYSTEM 6:  Entity-to-Entity Relationships — full relationship graph, not just MC-facing
+SYSTEM 7:  Information Propagation        — rumors spread between entities
+SYSTEM 8:  Threat/Opportunity Assessment  — entities evaluate every scene for personal stakes
+SYSTEM 9:  Personality Evolution          — axes shift slowly based on cumulative experience
+SYSTEM 10: Massive Choice Expansion       — 8-15 choices per scene, entity-initiated options
+SYSTEM 11: Contextual Awareness Engine    — what each entity notices and how they interpret it
+SYSTEM 12: Deep Preset Overhaul           — 6 new presets replacing generic prompt guidance
+```
+
+---
+
+## ALL FILES TO CREATE OR MODIFY
+
+```
+NEW DATABASE FILE:
+  database/entityDeepDB.ts           ← 4 new tables for v2
+
+NEW SERVICE FILES:
+  services/entityWorldModelService.ts  ← subjective world-maps per entity
+  services/entityGoalService.ts        ← 4-tier goal hierarchy
+  services/entityBehaviorService.ts    ← behavioral fingerprints + speech patterns
+  services/entitySocialEngine.ts       ← power-reading, lie-detection, manipulation
+  services/entityRelationshipGraph.ts  ← entity-to-entity relationship web
+  services/entityRumorNetwork.ts       ← information propagation system
+  services/entityThreatAssessor.ts     ← threat/opportunity evaluation per scene
+  services/entityChoiceExpander.ts     ← generates 8-15 deep choices per scene
+  services/entityAwarenessEngine.ts    ← what each entity notices + interprets
+  services/entityEvolutionService.ts   ← personality axis drift over time
+  services/entityDeepContextBuilder.ts ← assembles the FULL v2 context block
+
+NEW PRESET FILES (6):
+  presets/entity_deep_knowledge.ts
+  presets/entity_world_model.ts
+  presets/entity_social_intelligence.ts
+  presets/entity_choice_explosion.ts
+  presets/entity_behavioral_fingerprint.ts
+  presets/entity_relationship_web.ts
+
+MODIFIED FILES (additions only):
+  database/db.ts               ← version(6) migration + 4 new table declarations
+  services/presetManager.ts    ← add 6 new presets to stack
+  services/orchestrationService.ts  ← call v2 context builder + choice expander
+  services/entityContextBuilder.ts  ← call buildDeepEntityContext() to append v2 data
+```
+
+---
+
+## STEP 1 — NEW DATABASE TABLES
+
+### Modify: `artifacts/eden-novel/src/database/db.ts`
+
+ADD version(6) migration and these 4 new interfaces:
+
+#### New Interfaces
+
+```typescript
+// ─── ENTITY WORLD MODEL ───────────────────────────────────────────────────────
+export interface EntityWorldModel {
+  id?: number;
+  novel_id: number;
+  entity_uid: string;
+
+  // Their subjective map of power in the world
+  perceived_power_structure_json: string;   // JSON: Array<{faction:string, power:number, attitude_toward_entity:string}>
+  // e.g. [{ faction: "City Guard", power: 80, attitude_toward_entity: "hostile" }, ...]
+
+  // Their map of safe/dangerous geography
+  safe_locations_json: string;              // JSON: string[] — places they feel safe
+  dangerous_locations_json: string;         // JSON: string[] — places they avoid
+  forbidden_knowledge_json: string;         // JSON: string[] — topics they refuse to think about (trauma locks)
+
+  // Their understanding of how the world works (may be wrong)
+  world_rules_beliefs_json: string;         // JSON: string[] — "the strong always win", "no one can be trusted fully", "kindness is a transaction"
+
+  // Active intelligence — what they are currently watching/tracking
+  currently_tracking_json: string;          // JSON: Array<{subject:string, reason:string, what_they_noticed:string}>
+  recently_learned_json: string;            // JSON: string[] — things they learned in the last 3 scenes
+  wants_to_know_json: string;               // JSON: string[] — questions they are actively seeking answers to
+
+  // Their model of the MC specifically
+  mc_model_json: string;                    // JSON: {
+                                            //   perceived_strength: number,     // 0-100
+                                            //   perceived_intelligence: number,
+                                            //   perceived_morality: number,     // -100 bad to +100 good (their judgment, may be wrong)
+                                            //   perceived_reliability: number,
+                                            //   perceived_dangerousness: number,
+                                            //   working_theory: string,         // "He's a mercenary looking for something specific"
+                                            //   biggest_question_about_mc: string,
+                                            //   would_bet_their_life_mc_is: string   // Their core guess about MC's true nature
+                                            // }
+
+  updated_at: number;
+}
+
+// ─── ENTITY GOAL HIERARCHY ────────────────────────────────────────────────────
+export interface EntityGoalHierarchy {
+  id?: number;
+  novel_id: number;
+  entity_uid: string;
+
+  // 4-tier goal stack
+  immediate_goal_json: string;      // JSON: Goal — what they want in the NEXT 1-3 scenes
+  short_term_goal_json: string;     // JSON: Goal — what they want in the next chapter
+  medium_term_goal_json: string;    // JSON: Goal — what they want by end of arc
+  life_goal_json: string;           // JSON: Goal — their deepest, longest-burning ambition
+
+  // Goal: { description: string, priority: number (0-100), is_secret: boolean, progress: number (0-100), obstacles: string[], mc_is_obstacle: boolean, mc_is_asset: boolean }
+
+  // Goal conflicts
+  internal_conflicts_json: string;  // JSON: string[] — e.g. "my loyalty to the guild conflicts with my love for her"
+  external_conflicts_json: string;  // JSON: string[] — who/what is actively blocking their goals
+
+  // What they are willing to do
+  will_do_json: string;             // JSON: string[] — actions they'd take to achieve goals
+  will_not_do_json: string;         // JSON: string[] — lines they will NEVER cross even for goals
+  has_compromised_on_json: string;  // JSON: string[] — lines they SAID they'd never cross but already have
+
+  updated_at: number;
+}
+
+// ─── ENTITY BEHAVIORAL FINGERPRINT ───────────────────────────────────────────
+export interface EntityBehavioralFingerprint {
+  id?: number;
+  novel_id: number;
+  entity_uid: string;
+
+  // Speech patterns (what makes their voice UNIQUE)
+  vocabulary_level: 'rough' | 'common' | 'educated' | 'scholarly' | 'archaic' | 'technical' | 'slang-heavy';
+  speech_quirks_json: string;         // JSON: string[] — e.g. ["never uses contractions", "ends sentences with questions", "speaks in third person when nervous"]
+  deflection_phrases_json: string;    // JSON: string[] — what they say to change subjects: "That's not something I discuss", "Let's talk about something useful"
+  lying_tells_json: string;           // JSON: string[] — physical tells when lying: "touches jaw", "speaks faster", "goes very still"
+  truth_signals_json: string;         // JSON: string[] — signals when being genuinely honest: "looks directly", "voice goes quieter", "uses personal pronouns"
+
+  // Physical behavioral habits
+  nervous_habits_json: string;        // JSON: string[] — "cracks knuckles", "adjusts clothing", "counts things"
+  comfort_rituals_json: string;       // JSON: string[] — what they do to self-soothe: "sharpens blade", "hums quietly", "organizes objects"
+  dominance_signals_json: string;     // JSON: string[] — how they assert status: "takes center of room", "speaks last", "controls seating"
+  submission_signals_json: string;    // JSON: string[] — how they yield: "steps back", "tilts head", "becomes very still"
+
+  // Cognitive style
+  how_they_process_problems: 'immediate-action' | 'deliberate-planning' | 'seeks-counsel' | 'observes-first' | 'emotional-impulse';
+  how_they_handle_uncertainty: 'paralysis' | 'aggressive-action' | 'wait-and-see' | 'gather-information' | 'delegate';
+  how_they_receive_criticism: 'defensive' | 'dismissive' | 'absorbs-and-deflects' | 'genuinely-considers' | 'attacks-back';
+
+  // Unique personal details that make them FEEL REAL
+  random_knowledge_json: string;      // JSON: string[] — things they know a surprising amount about: "breeds of hunting dogs", "the politics of a distant city they once lived in", "herbal medicine"
+  pet_hates_json: string;             // JSON: string[] — small specific things they can't stand: "people who don't close doors", "wasted food", "being interrupted mid-sentence"
+  small_pleasures_json: string;       // JSON: string[] — small things that genuinely make them happy: "rain on stone", "a good blade balance", "when a plan comes together"
+  superstitions_json: string;         // JSON: string[] — irrational beliefs they hold: "never name a plan before it's done", "red sky at dusk means betrayal"
+
+  updated_at: number;
+}
+
+// ─── ENTITY RELATIONSHIP GRAPH ────────────────────────────────────────────────
+export interface EntityRelationshipNode {
+  id?: number;
+  novel_id: number;
+  entity_a_uid: string;       // The entity whose perspective this is FROM
+  entity_b_uid: string;       // The entity this relationship is ABOUT
+  entity_b_name: string;      // Display name (for prompt injection without joins)
+
+  // Relationship scores from entity_a's perspective
+  trust_score: number;              // 0–100
+  affection_score: number;          // 0–100
+  respect_score: number;            // 0–100
+  fear_score: number;               // 0–100: how much entity_a fears entity_b
+  resentment_score: number;         // 0–100
+  debt_score: number;               // -100 to +100: negative = entity_a owes entity_b, positive = entity_b owes entity_a
+  power_differential: number;       // -100 to +100: negative = entity_b dominates, positive = entity_a dominates
+
+  relationship_label: string;       // e.g. "mentor I am betraying", "rival I secretly admire", "friend I am using"
+  history_summary: string;          // 1-2 sentences of relationship history
+  unresolved_tension: string;       // what hangs between them unspoken
+  what_they_want_from_b: string;    // what entity_a wants from this relationship
+  what_they_fear_from_b: string;    // what entity_a fears entity_b will do
+
+  // Hidden states
+  is_lying_to_b: boolean;
+  lie_content: string;
+  is_protecting_b: boolean;
+  is_working_against_b: boolean;
+
+  updated_at: number;
+}
+```
+
+#### Schema version(6)
+
+```typescript
+// ADD after version(5).stores() block:
+this.version(6).stores({
+  entity_world_models:   '++id, novel_id, entity_uid',
+  entity_goal_hierarchy: '++id, novel_id, entity_uid',
+  entity_fingerprints:   '++id, novel_id, entity_uid',
+  entity_rel_graph:      '++id, novel_id, entity_a_uid, entity_b_uid',
+});
+
+// ADD table declarations:
+entity_world_models!:   Dexie.Table<EntityWorldModel, number>;
+entity_goal_hierarchy!: Dexie.Table<EntityGoalHierarchy, number>;
+entity_fingerprints!:   Dexie.Table<EntityBehavioralFingerprint, number>;
+entity_rel_graph!:      Dexie.Table<EntityRelationshipNode, number>;
+```
+
+---
+
+## STEP 2 — DEEP DATABASE ACCESS
+
+### File: `artifacts/eden-novel/src/database/entityDeepDB.ts` (NEW)
+
+```typescript
+import { db } from './db';
+import type { EntityWorldModel, EntityGoalHierarchy, EntityBehavioralFingerprint, EntityRelationshipNode } from './db';
+
+// ─── WORLD MODEL ─────────────────────────────────────────────────────────────
+
+export async function getEntityWorldModel(novelId: number, entityUid: string): Promise<EntityWorldModel | undefined> {
+  return db.entity_world_models.where({ novel_id: novelId, entity_uid: entityUid }).first();
+}
+
+export async function upsertEntityWorldModel(novelId: number, entityUid: string, changes: Partial<EntityWorldModel>): Promise<void> {
+  const existing = await getEntityWorldModel(novelId, entityUid);
+  const now = Date.now();
+  if (existing?.id) {
+    await db.entity_world_models.update(existing.id, { ...changes, updated_at: now });
+  } else {
+    await db.entity_world_models.add({
+      novel_id: novelId, entity_uid: entityUid,
+      perceived_power_structure_json: '[]',
+      safe_locations_json: '[]',
+      dangerous_locations_json: '[]',
+      forbidden_knowledge_json: '[]',
+      world_rules_beliefs_json: '[]',
+      currently_tracking_json: '[]',
+      recently_learned_json: '[]',
+      wants_to_know_json: '[]',
+      mc_model_json: JSON.stringify({
+        perceived_strength: 50, perceived_intelligence: 50,
+        perceived_morality: 0, perceived_reliability: 50, perceived_dangerousness: 30,
+        working_theory: 'Unknown stranger — evaluation ongoing',
+        biggest_question_about_mc: 'What do they actually want here?',
+        would_bet_their_life_mc_is: 'Uncertain',
+      }),
+      updated_at: now, ...changes,
+    });
+  }
+}
+
+export async function updateMCModel(novelId: number, entityUid: string, updates: Record<string, unknown>): Promise<void> {
+  const wm = await getEntityWorldModel(novelId, entityUid);
+  const current = wm ? JSON.parse(wm.mc_model_json) : {};
+  await upsertEntityWorldModel(novelId, entityUid, {
+    mc_model_json: JSON.stringify({ ...current, ...updates }),
+  });
+}
+
+export async function addToTracking(novelId: number, entityUid: string, subject: string, reason: string, noticed: string): Promise<void> {
+  const wm = await getEntityWorldModel(novelId, entityUid);
+  const list = wm ? JSON.parse(wm.currently_tracking_json) as Array<{subject:string;reason:string;what_they_noticed:string}> : [];
+  const filtered = list.filter(t => t.subject !== subject);
+  const updated = [{ subject, reason, what_they_noticed: noticed }, ...filtered].slice(0, 10);
+  await upsertEntityWorldModel(novelId, entityUid, { currently_tracking_json: JSON.stringify(updated) });
+}
+
+export async function addRecentlyLearned(novelId: number, entityUid: string, fact: string): Promise<void> {
+  const wm = await getEntityWorldModel(novelId, entityUid);
+  const list = wm ? JSON.parse(wm.recently_learned_json) as string[] : [];
+  const updated = [fact, ...list.filter(f => f !== fact)].slice(0, 8);
+  await upsertEntityWorldModel(novelId, entityUid, { recently_learned_json: JSON.stringify(updated) });
+}
+
+// ─── GOAL HIERARCHY ──────────────────────────────────────────────────────────
+
+export async function getEntityGoals(novelId: number, entityUid: string): Promise<EntityGoalHierarchy | undefined> {
+  return db.entity_goal_hierarchy.where({ novel_id: novelId, entity_uid: entityUid }).first();
+}
+
+export async function upsertEntityGoals(novelId: number, entityUid: string, changes: Partial<EntityGoalHierarchy>): Promise<void> {
+  const existing = await getEntityGoals(novelId, entityUid);
+  const now = Date.now();
+  const defaultGoal = JSON.stringify({ description: 'Assess the situation', priority: 60, is_secret: false, progress: 0, obstacles: [], mc_is_obstacle: false, mc_is_asset: false });
+  if (existing?.id) {
+    await db.entity_goal_hierarchy.update(existing.id, { ...changes, updated_at: now });
+  } else {
+    await db.entity_goal_hierarchy.add({
+      novel_id: novelId, entity_uid: entityUid,
+      immediate_goal_json: defaultGoal,
+      short_term_goal_json: defaultGoal,
+      medium_term_goal_json: defaultGoal,
+      life_goal_json: defaultGoal,
+      internal_conflicts_json: '[]',
+      external_conflicts_json: '[]',
+      will_do_json: '[]',
+      will_not_do_json: '[]',
+      has_compromised_on_json: '[]',
+      updated_at: now, ...changes,
+    });
+  }
+}
+
+export async function updateGoalProgress(novelId: number, entityUid: string, tier: 'immediate' | 'short_term' | 'medium_term' | 'life', progressDelta: number): Promise<void> {
+  const goals = await getEntityGoals(novelId, entityUid);
+  if (!goals?.id) return;
+  const field = `${tier}_goal_json` as keyof EntityGoalHierarchy;
+  const goal = JSON.parse(goals[field] as string) as { progress: number; [key: string]: unknown };
+  goal.progress = Math.max(0, Math.min(100, (goal.progress ?? 0) + progressDelta));
+  await db.entity_goal_hierarchy.update(goals.id, { [field]: JSON.stringify(goal), updated_at: Date.now() });
+}
+
+// ─── BEHAVIORAL FINGERPRINT ──────────────────────────────────────────────────
+
+export async function getEntityFingerprint(novelId: number, entityUid: string): Promise<EntityBehavioralFingerprint | undefined> {
+  return db.entity_fingerprints.where({ novel_id: novelId, entity_uid: entityUid }).first();
+}
+
+export async function upsertEntityFingerprint(novelId: number, entityUid: string, data: Partial<EntityBehavioralFingerprint>): Promise<void> {
+  const existing = await getEntityFingerprint(novelId, entityUid);
+  const now = Date.now();
+  if (existing?.id) {
+    await db.entity_fingerprints.update(existing.id, { ...data, updated_at: now });
+  } else {
+    await db.entity_fingerprints.add({
+      novel_id: novelId, entity_uid: entityUid,
+      vocabulary_level: 'common',
+      speech_quirks_json: '[]',
+      deflection_phrases_json: '[]',
+      lying_tells_json: '[]',
+      truth_signals_json: '[]',
+      nervous_habits_json: '[]',
+      comfort_rituals_json: '[]',
+      dominance_signals_json: '[]',
+      submission_signals_json: '[]',
+      how_they_process_problems: 'observes-first',
+      how_they_handle_uncertainty: 'wait-and-see',
+      how_they_receive_criticism: 'absorbs-and-deflects',
+      random_knowledge_json: '[]',
+      pet_hates_json: '[]',
+      small_pleasures_json: '[]',
+      superstitions_json: '[]',
+      updated_at: now, ...data,
+    });
+  }
+}
+
+// ─── RELATIONSHIP GRAPH ───────────────────────────────────────────────────────
+
+export async function getRelationshipNode(novelId: number, entityAUid: string, entityBUid: string): Promise<EntityRelationshipNode | undefined> {
+  return db.entity_rel_graph.where({ novel_id: novelId, entity_a_uid: entityAUid, entity_b_uid: entityBUid }).first();
+}
+
+export async function getAllRelationshipsForEntity(novelId: number, entityUid: string): Promise<EntityRelationshipNode[]> {
+  return db.entity_rel_graph.where({ novel_id: novelId, entity_a_uid: entityUid }).toArray();
+}
+
+export async function upsertRelationshipNode(novelId: number, aUid: string, bUid: string, bName: string, changes: Partial<EntityRelationshipNode>): Promise<void> {
+  const existing = await getRelationshipNode(novelId, aUid, bUid);
+  const now = Date.now();
+  if (existing?.id) {
+    await db.entity_rel_graph.update(existing.id, { ...changes, updated_at: now });
+  } else {
+    await db.entity_rel_graph.add({
+      novel_id: novelId, entity_a_uid: aUid, entity_b_uid: bUid, entity_b_name: bName,
+      trust_score: 40, affection_score: 20, respect_score: 40, fear_score: 0,
+      resentment_score: 0, debt_score: 0, power_differential: 0,
+      relationship_label: 'acquaintance',
+      history_summary: 'Recently met. No significant history yet.',
+      unresolved_tension: '',
+      what_they_want_from_b: 'Unknown',
+      what_they_fear_from_b: 'Unknown',
+      is_lying_to_b: false, lie_content: '',
+      is_protecting_b: false, is_working_against_b: false,
+      updated_at: now, ...changes,
+    });
+  }
+}
+
+export async function adjustRelationshipScores(
+  novelId: number, aUid: string, bUid: string, bName: string,
+  deltas: { trust?: number; affection?: number; respect?: number; fear?: number; resentment?: number; debt?: number }
+): Promise<void> {
+  const existing = await getRelationshipNode(novelId, aUid, bUid);
+  const clamp = (v: number) => Math.max(0, Math.min(100, v));
+  const changes: Partial<EntityRelationshipNode> = {};
+  if (existing) {
+    if (deltas.trust !== undefined)      changes.trust_score      = clamp(existing.trust_score      + deltas.trust);
+    if (deltas.affection !== undefined)  changes.affection_score  = clamp(existing.affection_score  + deltas.affection);
+    if (deltas.respect !== undefined)    changes.respect_score    = clamp(existing.respect_score    + deltas.respect);
+    if (deltas.fear !== undefined)       changes.fear_score       = clamp(existing.fear_score       + deltas.fear);
+    if (deltas.resentment !== undefined) changes.resentment_score = clamp(existing.resentment_score + deltas.resentment);
+    if (deltas.debt !== undefined)       changes.debt_score       = Math.max(-100, Math.min(100, existing.debt_score + deltas.debt));
+    await upsertRelationshipNode(novelId, aUid, bUid, bName, changes);
+  } else {
+    await upsertRelationshipNode(novelId, aUid, bUid, bName, changes);
+  }
+}
+```
+
+---
+
+## STEP 3 — ENTITY WORLD MODEL SERVICE
+
+### File: `artifacts/eden-novel/src/services/entityWorldModelService.ts` (NEW)
+
+```typescript
+import {
+  getEntityWorldModel, upsertEntityWorldModel, updateMCModel,
+  addToTracking, addRecentlyLearned
+} from '../database/entityDeepDB';
+
+/**
+ * Generates genre-and-role-aware default world model beliefs.
+ * Called during soul initialization to give characters a pre-formed worldview.
+ */
+export function generateDefaultWorldBeliefs(role: string, genre: string): string[] {
+  const roleBeliefs: Record<string, string[]> = {
+    antagonist: [
+      'Power is the only true language',
+      'Everyone has a price — find it and they are yours',
+      'Sentiment is a weapon that will be turned against you',
+      'Loyalty is a transaction, not a virtue',
+      'Mercy is remembered as weakness',
+    ],
+    ally: [
+      'People are worth more than they think they are',
+      'Shared hardship creates bonds that cannot be bought',
+      'A debt of genuine help is the only currency that matters',
+      'Most cruelty comes from fear, not evil',
+    ],
+    neutral: [
+      'Everyone is selling something',
+      'Staying uninvolved is itself a choice with consequences',
+      'Information is worth more than gold',
+      'The person who seems least dangerous usually isn\'t',
+    ],
+    monster: [
+      'Territory is survival',
+      'The still prey is already dead',
+      'Weakness invites destruction',
+    ],
+  };
+  const genreBeliefs: Record<string, string[]> = {
+    zombie:      ['The world before was a lie', 'Numbers are safety until they aren\'t', 'The living are often more dangerous than the dead'],
+    cultivation: ['Heaven has a will and it is not benevolent', 'Talent means nothing without ruthlessness', 'Every shortcut has a price paid later'],
+    mafia:       ['Family is real until it costs something', 'Respect shown in public is a mask', 'The man who smiles widest in a negotiation is lying'],
+    cyberpunk:   ['The corps own the law', 'Data is a body and someone is always reading it', 'Every upgrade is also a leash'],
+    fantasy:     ['The old magic remembers even when people forget', 'Power corrupts fastest in the righteous', 'Prophecy shapes what it predicts'],
+    horror:      ['Something watches and it is patient', 'The ones who disappear knew something', 'Sanity is a social agreement that breaks under enough pressure'],
+    romance:     ['Love is the only thing that can\'t be fully controlled', 'People show you who they are — believe them', 'The heart keeps its own ledger'],
+    military_war:['Orders exist because individual judgment gets people killed', 'The enemy is also afraid', 'Heroism is often indistinguishable from foolishness until later'],
+  };
+
+  return [
+    ...(roleBeliefs[role] ?? roleBeliefs.neutral),
+    ...(genreBeliefs[genre] ?? []),
+  ];
+}
+
+/**
+ * Infers updates to an entity's MC model from scene text.
+ * Called after each scene to update what the entity thinks of the MC.
+ */
+export async function inferMCModelUpdate(
+  novelId: number,
+  entityUid: string,
+  playerAction: string,
+  sceneOutput: string,
+): Promise<void> {
+  const text = (playerAction + ' ' + sceneOutput).toLowerCase();
+  const updates: Record<string, unknown> = {};
+
+  if (/threaten|attack|kill|destroy|crush/.test(text))    updates.perceived_dangerousness = 70;
+  if (/help|save|protect|heal|share/.test(text))          updates.perceived_morality = 60;
+  if (/lie|deceive|manipulate|trick|betray/.test(text))   updates.perceived_morality = -60;
+  if (/clever|outwit|plan|strategy|noticed/.test(text))   updates.perceived_intelligence = 70;
+  if (/confused|mistake|wrong|failed/.test(text))         updates.perceived_intelligence = 30;
+  if (/alone|without help/.test(text))                    updates.perceived_reliability = 40;
+
+  if (Object.keys(updates).length > 0) {
+    await updateMCModel(novelId, entityUid, updates);
+  }
+}
+
+/**
+ * Builds the world model block for prompt injection.
+ */
+export async function buildWorldModelBlock(novelId: number, entityUid: string, displayName: string): Promise<string> {
+  const wm = await getEntityWorldModel(novelId, entityUid);
+  if (!wm) return '';
+
+  const powerStructure  = JSON.parse(wm.perceived_power_structure_json) as Array<{faction:string;power:number;attitude_toward_entity:string}>;
+  const tracking        = JSON.parse(wm.currently_tracking_json) as Array<{subject:string;reason:string;what_they_noticed:string}>;
+  const recentlyLearned = JSON.parse(wm.recently_learned_json) as string[];
+  const wantsToKnow     = JSON.parse(wm.wants_to_know_json) as string[];
+  const worldRules      = JSON.parse(wm.world_rules_beliefs_json) as string[];
+  const safePlaces      = JSON.parse(wm.safe_locations_json) as string[];
+  const dangerPlaces    = JSON.parse(wm.dangerous_locations_json) as string[];
+  const forbidden       = JSON.parse(wm.forbidden_knowledge_json) as string[];
+  const mcModel         = JSON.parse(wm.mc_model_json) as Record<string, unknown>;
+
+  return `
+  WORLD MODEL (${displayName}'s subjective understanding of reality):
+    Core beliefs about how the world works: ${worldRules.slice(0, 4).join(' | ') || 'not yet established'}
+    Power they respect/fear: ${powerStructure.slice(0, 3).map(p => `${p.faction}(${p.power}% power, ${p.attitude_toward_entity} to me)`).join(', ') || 'still mapping'}
+    Places they feel safe: ${safePlaces.slice(0, 3).join(', ') || 'none yet'}
+    Places they avoid: ${dangerPlaces.slice(0, 3).join(', ') || 'none yet'}
+    ${forbidden.length > 0 ? `Topics they cannot face: ${forbidden.slice(0, 2).join(', ')} [DO NOT force confrontation unless dramatically essential]` : ''}
+    Currently watching/tracking: ${tracking.slice(0, 3).map(t => `${t.subject} (${t.reason})`).join(', ') || 'nothing specific'}
+    Just learned (last 3 scenes): ${recentlyLearned.slice(0, 3).join(' | ') || 'nothing notable'}
+    Burning questions they seek: ${wantsToKnow.slice(0, 3).join(' | ') || 'none active'}
+    
+  HOW THEY SEE THE MC RIGHT NOW:
+    Strength assessment: ${mcModel.perceived_strength}/100
+    Intelligence assessment: ${mcModel.perceived_intelligence}/100
+    Moral assessment: ${mcModel.perceived_morality} (-100=evil, +100=good, their opinion only)
+    Dangerousness: ${mcModel.perceived_dangerousness}/100
+    Working theory about MC: "${mcModel.working_theory}"
+    Biggest unanswered question about MC: "${mcModel.biggest_question_about_mc}"
+    If betting their life on MC's true nature: "${mcModel.would_bet_their_life_mc_is}"
+  `.trim();
+}
+```
+
+---
+
+## STEP 4 — GOAL HIERARCHY SERVICE
+
+### File: `artifacts/eden-novel/src/services/entityGoalService.ts` (NEW)
+
+```typescript
+import { getEntityGoals, upsertEntityGoals, updateGoalProgress } from '../database/entityDeepDB';
+
+interface Goal {
+  description: string;
+  priority: number;
+  is_secret: boolean;
+  progress: number;
+  obstacles: string[];
+  mc_is_obstacle: boolean;
+  mc_is_asset: boolean;
+}
+
+export function generateDefaultGoals(role: string, genre: string, characterName: string): {
+  immediate: Goal; shortTerm: Goal; mediumTerm: Goal; lifeGoal: Goal;
+} {
+  const genreLifeGoals: Record<string, string> = {
+    zombie:      'Find somewhere that is truly safe and stay there',
+    cultivation: 'Reach the peak and surpass every limit ever set on me',
+    mafia:       'Control this city — not just the streets, the people who believe they run them',
+    cyberpunk:   'Disappear from every system that has ever tracked me',
+    fantasy:     'Uncover the truth behind the power that shaped this world',
+    romance:     'Find the one person who sees the real me and stay',
+    horror:      'Understand what is hunting me before it takes me',
+    military_war:'Bring my people home. All of them. Even the ones who won\'t thank me.',
+    cultivation: 'Surpass the heavens',
+    isekai:      'Find a way home, or make this world worth staying in',
+    school:      'Prove that I belong here — not just survive, but belong',
+    superpower:  'Understand what I am before someone weaponizes me',
+    vampire:     'Outlast the ones who made me and take what they built',
+    mafia:       'Build something that cannot be taken from me',
+  };
+
+  const roleImmediateGoals: Record<string, string> = {
+    antagonist: 'Assess whether this newcomer is an asset, threat, or irrelevance',
+    ally:       'Determine whether this person can be trusted with real information',
+    neutral:    'Figure out what this stranger wants and whether it affects me',
+    monster:    'Establish whether this intruder is prey, predator, or neither',
+  };
+
+  return {
+    immediate: {
+      description: roleImmediateGoals[role] ?? 'Understand the current situation',
+      priority: 70, is_secret: false, progress: 0,
+      obstacles: ['insufficient information about the MC'],
+      mc_is_obstacle: false, mc_is_asset: false,
+    },
+    shortTerm: {
+      description: 'Secure my position in the current situation',
+      priority: 60, is_secret: false, progress: 0, obstacles: [], mc_is_obstacle: false, mc_is_asset: false,
+    },
+    mediumTerm: {
+      description: 'Advance my standing within the local power structure',
+      priority: 70, is_secret: true, progress: 0, obstacles: [], mc_is_obstacle: false, mc_is_asset: false,
+    },
+    lifeGoal: {
+      description: genreLifeGoals[genre] ?? 'Leave this world having mattered',
+      priority: 100, is_secret: true, progress: 0, obstacles: ['everyone and everything'], mc_is_obstacle: false, mc_is_asset: false,
+    },
+  };
+}
+
+export async function buildGoalBlock(novelId: number, entityUid: string, displayName: string): Promise<string> {
+  const goals = await getEntityGoals(novelId, entityUid);
+  if (!goals) return '';
+
+  const immediate   = JSON.parse(goals.immediate_goal_json) as Goal;
+  const shortTerm   = JSON.parse(goals.short_term_goal_json) as Goal;
+  const mediumTerm  = JSON.parse(goals.medium_term_goal_json) as Goal;
+  const lifeGoal    = JSON.parse(goals.life_goal_json) as Goal;
+  const conflicts   = JSON.parse(goals.internal_conflicts_json) as string[];
+  const willNotDo   = JSON.parse(goals.will_not_do_json) as string[];
+  const compromised = JSON.parse(goals.has_compromised_on_json) as string[];
+
+  return `
+  GOAL HIERARCHY (${displayName} is always pursuing these in parallel):
+    RIGHT NOW (immediate): "${immediate.description}" [priority ${immediate.priority}/100, progress ${immediate.progress}%]${immediate.mc_is_obstacle ? ' ⚠ MC IS BLOCKING THIS' : ''}${immediate.mc_is_asset ? ' ✓ MC COULD HELP THIS' : ''}${immediate.is_secret ? ' [SECRET — they will not reveal this]' : ''}
+    THIS CHAPTER (short-term): "${shortTerm.description}" [priority ${shortTerm.priority}/100]${shortTerm.is_secret ? ' [SECRET]' : ''}
+    THIS ARC (medium-term): "${mediumTerm.description}"${mediumTerm.is_secret ? ' [DEEPLY SECRET — would deny if asked]' : ''}
+    LIFE GOAL (deepest drive): "${lifeGoal.description}" [THIS SHAPES EVERYTHING THEY DO]
+    ${conflicts.length > 0 ? `Internal conflicts tearing them: ${conflicts.slice(0, 2).join(' | ')}` : ''}
+    ${willNotDo.length > 0 ? `Lines they will not cross: ${willNotDo.slice(0, 3).join(' | ')}` : ''}
+    ${compromised.length > 0 ? `Lines they said they'd never cross but already have: ${compromised.slice(0, 2).join(' | ')} [use this for guilt/shame behavior]` : ''}
+  `.trim();
+}
+```
+
+---
+
+## STEP 5 — BEHAVIORAL FINGERPRINT SERVICE
+
+### File: `artifacts/eden-novel/src/services/entityBehaviorService.ts` (NEW)
+
+```typescript
+import { getEntityFingerprint, upsertEntityFingerprint } from '../database/entityDeepDB';
+
+export function generateDefaultFingerprint(role: string, genre: string): {
+  vocabularyLevel: 'rough' | 'common' | 'educated' | 'scholarly' | 'archaic' | 'technical' | 'slang-heavy';
+  speechQuirks: string[];
+  deflectionPhrases: string[];
+  lyingTells: string[];
+  truthSignals: string[];
+  nervousHabits: string[];
+  comfortRituals: string[];
+  dominanceSignals: string[];
+  randomKnowledge: string[];
+  petHates: string[];
+  smallPleasures: string[];
+  superstitions: string[];
+  problemProcessing: 'immediate-action' | 'deliberate-planning' | 'seeks-counsel' | 'observes-first' | 'emotional-impulse';
+  uncertaintyHandling: 'paralysis' | 'aggressive-action' | 'wait-and-see' | 'gather-information' | 'delegate';
+  criticismReaction: 'defensive' | 'dismissive' | 'absorbs-and-deflects' | 'genuinely-considers' | 'attacks-back';
+} {
+  const roleDefaults: Record<string, ReturnType<typeof generateDefaultFingerprint>> = {
+    antagonist: {
+      vocabularyLevel: 'educated',
+      speechQuirks:     ['speaks in declarative statements, never questions', 'uses "we" when they mean "I" to create false inclusion', 'pauses before important words for effect'],
+      deflectionPhrases:['That is not the relevant question.', 'We are getting ahead of ourselves.', 'Interesting — tell me something actually useful.'],
+      lyingTells:        ['becomes very still — movement stops entirely', 'maintains eye contact longer than normal', 'voice drops half a register'],
+      truthSignals:      ['uses first person singular only when truly cornered', 'short sentences', 'looks away — not avoidance, genuine discomfort with exposure'],
+      nervousHabits:     ['arranges objects by size', 'rolls a coin or small object between fingers'],
+      comfortRituals:    ['reviews their own plans aloud in private', 'reads something mundane before any major action'],
+      dominanceSignals:  ['takes the highest chair available', 'speaks last in groups', 'names people only when granting them status'],
+      randomKnowledge:   ['the exact laws of inheritance in three noble houses', 'every rank and its privileges in the local military'],
+      petHates:          ['people who arrive late', 'sentences that trail off without conclusion', 'being thanked — it implies they needed to give something'],
+      smallPleasures:    ['the moment a long plan succeeds', 'good tea, taken alone, before anyone else is awake'],
+      superstitions:     ['never names a plan before it is complete', 'keeps something that belonged to a defeated enemy'],
+      problemProcessing: 'deliberate-planning',
+      uncertaintyHandling: 'gather-information',
+      criticismReaction: 'attacks-back',
+    },
+    ally: {
+      vocabularyLevel: 'common',
+      speechQuirks:     ['asks follow-up questions because they actually want to know', 'uses people\'s names naturally in conversation', 'laughs before speaking when nervous'],
+      deflectionPhrases:['Maybe later — I need to think about this.', 'That\'s fair, but...', 'Can I ask you something first?'],
+      lyingTells:        ['adds unnecessary detail', 'checks your reaction mid-sentence', 'references something unrelated from earlier'],
+      truthSignals:      ['voice goes quieter', 'stops filling silence', 'makes eye contact and holds it without agenda'],
+      nervousHabits:     ['pulls at a loose thread or seam', 'taps fingers in a specific pattern'],
+      comfortRituals:    ['makes or offers food or drink in stressful moments', 'checks that equipment is properly set for the fourth time'],
+      dominanceSignals:  ['positions themselves between a threat and someone they care about', 'speaks clearly and first in emergencies'],
+      randomKnowledge:   ['local plant and mushroom identification', 'the best routes out of most towns in the region'],
+      petHates:          ['people who talk over others', 'waste of any kind', 'when someone pretends not to notice they hurt someone'],
+      smallPleasures:    ['a fire when it is cold', 'when the plan the MC dismissed actually works', 'unexpected kindness from strangers'],
+      superstitions:     ['keeps a small object from someone they\'ve lost', 'doesn\'t count successes until they\'re home'],
+      problemProcessing: 'seeks-counsel',
+      uncertaintyHandling: 'wait-and-see',
+      criticismReaction: 'genuinely-considers',
+    },
+    neutral: {
+      vocabularyLevel: 'common',
+      speechQuirks:     ['gives partial answers and waits', 'never volunteers information that wasn\'t asked for', 'rephrases your question before answering it'],
+      deflectionPhrases:['That depends on who\'s asking.', 'I\'m not the person to ask about that.', 'What would it matter to you?'],
+      lyingTells:        ['answers too quickly', 'uses the exact phrasing of the original question', 'offers proof no one asked for'],
+      truthSignals:      ['leans forward slightly', 'speaks slower', 'refers to something personal'],
+      nervousHabits:     ['watches exits first when entering a room', 'keeps hands visible — a habit from somewhere'],
+      comfortRituals:    ['cleans or repairs something small in idle moments', 'runs numbers or calculations mentally'],
+      dominanceSignals:  ['controls the location of a meeting', 'asks rather than commands — and expects compliance'],
+      randomKnowledge:   ['fair market prices for forty categories of goods', 'which officials are genuinely corrupt versus which are just expensive'],
+      petHates:          ['being lied to about small things', 'people who mistake politeness for weakness'],
+      smallPleasures:    ['discovering a new route through familiar territory', 'a transaction that is genuinely fair'],
+      superstitions:     ['knocks twice before entering a building for the first time', 'dislikes even numbers on agreements'],
+      problemProcessing: 'observes-first',
+      uncertaintyHandling: 'gather-information',
+      criticismReaction: 'dismissive',
+    },
+  };
+
+  return roleDefaults[role] ?? roleDefaults.neutral;
+}
+
+export async function buildFingerprintBlock(novelId: number, entityUid: string, displayName: string): Promise<string> {
+  const fp = await getEntityFingerprint(novelId, entityUid);
+  if (!fp) return '';
+
+  const quirks      = JSON.parse(fp.speech_quirks_json) as string[];
+  const deflections = JSON.parse(fp.deflection_phrases_json) as string[];
+  const lyingTells  = JSON.parse(fp.lying_tells_json) as string[];
+  const truthSigs   = JSON.parse(fp.truth_signals_json) as string[];
+  const nervous     = JSON.parse(fp.nervous_habits_json) as string[];
+  const comfort     = JSON.parse(fp.comfort_rituals_json) as string[];
+  const domSignals  = JSON.parse(fp.dominance_signals_json) as string[];
+  const knowledge   = JSON.parse(fp.random_knowledge_json) as string[];
+  const petHates    = JSON.parse(fp.pet_hates_json) as string[];
+  const pleasures   = JSON.parse(fp.small_pleasures_json) as string[];
+  const superstitions = JSON.parse(fp.superstitions_json) as string[];
+
+  return `
+  BEHAVIORAL FINGERPRINT (${displayName} — write EVERY scene using these):
+    Vocabulary: ${fp.vocabulary_level} — match this register in ALL their dialogue
+    Speech quirks: ${quirks.slice(0, 3).join(' | ')}
+    When deflecting/changing subject they say: ${deflections.slice(0, 2).join(' | ')}
+    LYING TELLS (show these physically when lying): ${lyingTells.slice(0, 3).join(' | ')}
+    TRUTH SIGNALS (show these when genuinely honest): ${truthSigs.slice(0, 2).join(' | ')}
+    Nervous habits (show under stress): ${nervous.slice(0, 2).join(' | ')}
+    Comfort rituals (self-soothe behaviors): ${comfort.slice(0, 2).join(' | ')}
+    Dominance signals (asserting status): ${domSignals.slice(0, 2).join(' | ')}
+    They know a surprising amount about: ${knowledge.slice(0, 3).join(' | ')}
+    Pet hates (small specific things): ${petHates.slice(0, 3).join(' | ')}
+    Small pleasures: ${pleasures.slice(0, 2).join(' | ')}
+    Superstitions: ${superstitions.slice(0, 2).join(' | ')}
+    Problem-solving style: ${fp.how_they_process_problems}
+    Under uncertainty: ${fp.how_they_handle_uncertainty}
+    Receiving criticism: ${fp.how_they_receive_criticism}
+  `.trim();
+}
+```
+
+---
+
+## STEP 6 — SOCIAL INTELLIGENCE ENGINE
+
+### File: `artifacts/eden-novel/src/services/entitySocialEngine.ts` (NEW)
+
+This engine makes entities read the room, detect lies, and respond to power dynamics.
+
+```typescript
+import { getEntitySoul } from '../database/entitySoulDB';
+import { getEntityFingerprint } from '../database/entityDeepDB';
+
+export interface SocialReadResult {
+  powerReadText: string;        // Their assessment of the MC's power relative to theirs
+  lieDetectionText: string;     // Whether they think the MC is being honest
+  manipulationText: string;     // What they are trying to get the MC to do
+  opportunityText: string;      // What opportunity they see in this interaction
+}
+
+/**
+ * Generates how an entity reads the current social situation.
+ * Injected into the scene prompt so AI writes socially intelligent behavior.
+ */
+export async function generateSocialReadBlock(
+  novelId: number,
+  entityUid: string,
+  displayName: string,
+  playerAction: string,
+): Promise<string> {
+  const soul = await getEntitySoul(novelId, entityUid);
+  const fp   = await getEntityFingerprint(novelId, entityUid);
+  if (!soul) return '';
+
+  const actionLower = playerAction.toLowerCase();
+  const pAxes = JSON.parse(soul.personality_axes_json) as Record<string, number>;
+
+  // Power read
+  let powerRead = '';
+  if (soul.mc_respect_score > 70)       powerRead = 'Respects the MC\'s power — chooses words carefully';
+  else if (soul.mc_respect_score < 30)  powerRead = 'Does not respect MC yet — feels in control of this interaction';
+  else                                   powerRead = 'Uncertain of the power balance — testing';
+
+  // Lie detection (based on cynicism axis and trust)
+  const cynicism = pAxes['cynicism'] ?? 30;
+  let lieRead = '';
+  if (cynicism > 60 && soul.mc_trust_score < 60) {
+    lieRead = 'Assumes there is an angle they aren\'t being told. Is looking for it.';
+  } else if (cynicism > 30) {
+    lieRead = 'Slightly skeptical. Will accept the surface but file doubts away.';
+  } else {
+    lieRead = 'Inclined to take this at face value — may be wrong.';
+  }
+
+  // What they want from this interaction (based on immediate goal + MC scores)
+  let manipulation = '';
+  if (soul.mc_trust_score < 40) {
+    manipulation = 'Trying to reveal as little as possible while learning what the MC wants';
+  } else if (soul.mc_affection_score > 60) {
+    manipulation = 'Trying to strengthen the bond — will share something small to invite reciprocation';
+  } else {
+    manipulation = 'Playing neutral — giving just enough to seem cooperative without committing';
+  }
+
+  // Opportunity detection
+  let opportunity = '';
+  if (/help|assist|need/.test(actionLower) && soul.mc_trust_score > 50) {
+    opportunity = 'Sees an opening — the MC needs something. Could ask for something in return.';
+  } else if (/information|know|where|who/.test(actionLower)) {
+    opportunity = 'Has information the MC wants. Deciding how much that information is worth.';
+  } else if (/fight|attack|danger/.test(actionLower)) {
+    opportunity = 'Assessing: is this a threat to me, or an opportunity to observe how the MC operates?';
+  }
+
+  return `
+  SOCIAL INTELLIGENCE READ (${displayName}'s real-time social processing):
+    Power assessment: ${powerRead}
+    Honesty detection: ${lieRead}
+    What they are actually trying to achieve in this conversation: ${manipulation}
+    ${opportunity ? `Opportunity they see: ${opportunity}` : ''}
+    ${fp ? `If lying: they will ${JSON.parse(fp.lying_tells_json ?? '[]').slice(0, 1).join(', ')}` : ''}
+  `.trim();
+}
+```
+
+---
+
+## STEP 7 — ENTITY-TO-ENTITY RELATIONSHIP GRAPH SERVICE
+
+### File: `artifacts/eden-novel/src/services/entityRelationshipGraph.ts` (NEW)
+
+```typescript
+import { getAllRelationshipsForEntity, upsertRelationshipNode } from '../database/entityDeepDB';
+
+/**
+ * Builds the relationship web block — how this entity relates to EVERY OTHER
+ * character in the scene. This creates organic multi-entity social dynamics.
+ */
+export async function buildRelationshipWebBlock(
+  novelId: number,
+  entityUid: string,
+  displayName: string,
+  allPresentUids: string[],
+): Promise<string> {
+  const allRelationships = await getAllRelationshipsForEntity(novelId, entityUid);
+
+  // Filter to only relationships with entities present in the current scene
+  const relevantRels = allRelationships.filter(r => allPresentUids.includes(r.entity_b_uid));
+
+  if (relevantRels.length === 0) return '';
+
+  const lines = relevantRels.map(rel => {
+    const parts = [];
+    parts.push(`  → ${rel.entity_b_name}: [${rel.relationship_label}]`);
+    parts.push(`    Trust ${rel.trust_score}/100, Respect ${rel.respect_score}/100, Fear ${rel.fear_score}/100, Debt ${rel.debt_score > 0 ? `+${rel.debt_score}(they owe me)` : `${rel.debt_score}(I owe them)`}`);
+    if (rel.history_summary)       parts.push(`    History: ${rel.history_summary}`);
+    if (rel.unresolved_tension)    parts.push(`    Unresolved: ${rel.unresolved_tension} [will color every interaction]`);
+    if (rel.what_they_want_from_b) parts.push(`    What ${displayName} wants from them: ${rel.what_they_want_from_b}`);
+    if (rel.what_they_fear_from_b) parts.push(`    What ${displayName} fears from them: ${rel.what_they_fear_from_b}`);
+    if (rel.is_lying_to_b)         parts.push(`    ⚠ ${displayName} IS CURRENTLY LYING TO ${rel.entity_b_name}: "${rel.lie_content}"`);
+    if (rel.is_working_against_b)  parts.push(`    ⚠ ${displayName} IS WORKING AGAINST ${rel.entity_b_name}`);
+    if (rel.is_protecting_b)       parts.push(`    ✓ ${displayName} IS SECRETLY PROTECTING ${rel.entity_b_name}`);
+    return parts.join('\n');
+  });
+
+  return `
+  RELATIONSHIP WEB (${displayName}'s relationships with others present):
+${lines.join('\n\n')}
+  NOTE: These relationships create multi-party social dynamics. ${displayName} may
+  behave differently toward the MC in order to protect, test, or not expose these relationships.
+  `.trim();
+}
+
+/**
+ * When a new NPC meets another NPC in a scene, generate an initial relationship node.
+ * This fills the world with pre-existing social texture even for first meetings.
+ */
+export async function initializeCrossEntityRelationships(
+  novelId: number,
+  entities: Array<{ uid: string; name: string; role: string }>,
+): Promise<void> {
+  for (let i = 0; i < entities.length; i++) {
+    for (let j = 0; j < entities.length; j++) {
+      if (i === j) continue;
+      const a = entities[i]!;
+      const b = entities[j]!;
+      // Only create if it doesn't exist
+      const { getRelationshipNode } = await import('../database/entityDeepDB');
+      const existing = await getRelationshipNode(novelId, a.uid, b.uid);
+      if (!existing) {
+        // Generate a plausible relationship based on roles
+        const label = inferRelationshipLabel(a.role, b.role);
+        await upsertRelationshipNode(novelId, a.uid, b.uid, b.name, {
+          relationship_label: label,
+          history_summary: `${a.name} and ${b.name} exist in the same world. No direct history yet.`,
+          trust_score: a.role === 'antagonist' && b.role === 'ally' ? 10 : 40,
+          fear_score:  b.role === 'antagonist' ? 30 : 0,
+        });
+      }
+    }
+  }
+}
+
+function inferRelationshipLabel(roleA: string, roleB: string): string {
+  const map: Record<string, Record<string, string>> = {
+    antagonist: { ally: 'known enemy', neutral: 'asset or obstacle depending', antagonist: 'rival', monster: 'tool or threat' },
+    ally:       { antagonist: 'distrusted threat', neutral: 'uncertain quantity', ally: 'fellow traveler' },
+    neutral:    { antagonist: 'powerful client or threat', ally: 'potential useful contact', neutral: 'business acquaintance' },
+  };
+  return map[roleA]?.[roleB] ?? 'unfamiliar person';
+}
+```
+
+---
+
+## STEP 8 — INFORMATION PROPAGATION (RUMOR NETWORK)
+
+### File: `artifacts/eden-novel/src/services/entityRumorNetwork.ts` (NEW)
+
+```typescript
+import { addKnownFact, addSuspicion, addRecentlyLearned } from '../database/entitySoulDB';
+import { getAllEntitySouls } from '../database/entitySoulDB';
+import { getRelationshipNode } from '../database/entityDeepDB';
+
+export interface Rumor {
+  content: string;
+  about_uid: string;       // who the rumor is about
+  truth_level: number;     // 0-100: 0 = complete lie, 100 = exactly true
+  origin_uid: string;      // who started it
+  reach: 'close-circle' | 'local' | 'widespread';
+}
+
+/**
+ * Propagates a piece of information through the social network.
+ * Characters with higher trust relationships with the originator learn it first.
+ * The content may be distorted as it passes through characters with biases.
+ */
+export async function propagateInformation(
+  novelId: number,
+  originUid: string,
+  content: string,
+  aboutUid: string,
+  truthLevel: number,
+  reach: Rumor['reach'],
+): Promise<void> {
+  const allSouls = await getAllEntitySouls(novelId);
+  const nonOrigin = allSouls.filter(s => s.entity_uid !== originUid);
+
+  for (const soul of nonOrigin) {
+    const relationship = await getRelationshipNode(novelId, soul.entity_uid, originUid);
+    const trustWithOrigin = relationship?.trust_score ?? 30;
+
+    // Only propagate if trust exceeds threshold based on reach
+    const propagationThreshold = reach === 'close-circle' ? 70 : reach === 'local' ? 40 : 10;
+    if (trustWithOrigin < propagationThreshold) continue;
+
+    // Distort content based on their own biases (high cynicism = add darker interpretation)
+    const pAxes = JSON.parse(soul.personality_axes_json) as Record<string, number>;
+    const cynicism = pAxes['cynicism'] ?? 30;
+
+    let receivedContent = content;
+    if (truthLevel < 70 && cynicism > 60) {
+      receivedContent = `[DISTORTED] ${content} — possibly exaggerated`;
+    }
+
+    if (truthLevel > 60) {
+      await addKnownFact(novelId, soul.entity_uid, receivedContent);
+    } else {
+      await addSuspicion(novelId, soul.entity_uid, receivedContent);
+    }
+    await addRecentlyLearned(novelId, soul.entity_uid, `Heard: ${receivedContent.slice(0, 100)}`);
+  }
+}
+
+/**
+ * When an entity witnesses an event directly, they form knowledge with full truth.
+ * When they hear it secondhand, truth_level drops.
+ */
+export async function witnessEvent(
+  novelId: number,
+  witnessUid: string,
+  eventDescription: string,
+): Promise<void> {
+  await addKnownFact(novelId, witnessUid, `WITNESSED: ${eventDescription}`);
+  await addRecentlyLearned(novelId, witnessUid, eventDescription.slice(0, 120));
+}
+```
+
+---
+
+## STEP 9 — THREAT/OPPORTUNITY ASSESSOR
+
+### File: `artifacts/eden-novel/src/services/entityThreatAssessor.ts` (NEW)
+
+```typescript
+import { getEntitySoul } from '../database/entitySoulDB';
+import { getEntityGoals } from '../database/entityDeepDB';
+
+export interface ThreatAssessment {
+  threatLevel: 'none' | 'minor' | 'moderate' | 'serious' | 'existential';
+  threatReason: string;
+  opportunityLevel: 'none' | 'minor' | 'useful' | 'significant' | 'transformative';
+  opportunityReason: string;
+  recommendedStance: 'open' | 'cautious' | 'guarded' | 'defensive' | 'aggressive' | 'flee';
+}
+
+/**
+ * Evaluates the current scene from an entity's perspective.
+ * Generates their personal stakes assessment. Injected into the prompt.
+ */
+export async function assessSceneStakes(
+  novelId: number,
+  entityUid: string,
+  displayName: string,
+  playerAction: string,
+  currentLocation: string,
+): Promise<string> {
+  const soul  = await getEntitySoul(novelId, entityUid);
+  const goals = await getEntityGoals(novelId, entityUid);
+  if (!soul) return '';
+
+  const text = playerAction.toLowerCase();
+  const pAxes = JSON.parse(soul.personality_axes_json) as Record<string, number>;
+
+  let threatLevel: ThreatAssessment['threatLevel'] = 'none';
+  let threatReason = '';
+  let opportunityLevel: ThreatAssessment['opportunityLevel'] = 'none';
+  let opportunityReason = '';
+  let stance: ThreatAssessment['recommendedStance'] = 'open';
+
+  // Threat assessment
+  const dangerousToMe = soul.mc_resentment_score > 60 || soul.acceptance_state === 'hostile';
+  if (/kill|murder|eliminate|hunt|capture/.test(text)) {
+    threatLevel = 'existential';
+    threatReason = 'MC is speaking of lethal action — this may threaten their life';
+    stance = 'defensive';
+  } else if (/expose|reveal|tell|warn.*about/.test(text) && soul.current_secret) {
+    threatLevel = 'serious';
+    threatReason = 'Risk of secret exposure';
+    stance = 'guarded';
+  } else if (dangerousToMe) {
+    threatLevel = 'moderate';
+    threatReason = 'Pre-existing hostility toward MC makes this interaction dangerous';
+    stance = 'guarded';
+  } else if (/follow|watch|track|find/.test(text) && soul.current_goal.includes('secret')) {
+    threatLevel = 'minor';
+    threatReason = 'MC may be moving toward something this entity wants kept private';
+    stance = 'cautious';
+  }
+
+  // Opportunity assessment
+  if (goals) {
+    const immediateGoal = JSON.parse(goals.immediate_goal_json) as { description: string; mc_is_asset: boolean };
+    if (immediateGoal.mc_is_asset) {
+      opportunityLevel = 'significant';
+      opportunityReason = `MC action aligns with immediate goal: "${immediateGoal.description.slice(0, 60)}"`;
+    }
+  }
+  if (/information|know|heard|learned/.test(text) && soul.mc_knowledge_score_proxy < 50) {
+    opportunityLevel = opportunityLevel === 'none' ? 'useful' : opportunityLevel;
+    opportunityReason = opportunityReason || 'MC may have information worth extracting';
+  }
+  if (/offer|help|give|assist|share/.test(text) && soul.mc_trust_score > 50) {
+    opportunityLevel = opportunityLevel === 'none' ? 'minor' : opportunityLevel;
+    opportunityReason = opportunityReason || 'MC is offering something — evaluate if genuine';
+  }
+
+  return `
+  PERSONAL STAKES ASSESSMENT (${displayName}'s evaluation of this specific scene):
+    Threat level: ${threatLevel.toUpperCase()}${threatReason ? ` — ${threatReason}` : ''}
+    Opportunity level: ${opportunityLevel.toUpperCase()}${opportunityReason ? ` — ${opportunityReason}` : ''}
+    Recommended personal stance: ${stance}
+    Personal risk in this scene: ${soul.mc_resentment_score > 50 ? 'HIGH — past history makes this volatile' : soul.mc_trust_score < 40 ? 'MODERATE — trust not established' : 'LOW — stable enough for normal interaction'}
+  `.trim();
+}
+```
+
+---
+
+## STEP 10 — MASSIVE CHOICE EXPANSION ENGINE
+
+### File: `artifacts/eden-novel/src/services/entityChoiceExpander.ts` (NEW)
+
+This is the biggest upgrade. It replaces simple 3-4 choices with 8-15 deeply contextual ones.
+
+```typescript
+import { getEntitySoul } from '../database/entitySoulDB';
+import { getEntityGoals, getEntityFingerprint } from '../database/entityDeepDB';
+import type { EntitySoul } from '../database/db';
+
+export interface ExpandedChoice {
+  text: string;
+  category: 'action' | 'dialogue' | 'observation' | 'retreat' | 'emotional' | 'strategic' | 'probe' | 'offer' | 'demand' | 'escape';
+  entityReaction: string;   // How the primary NPC would react to this choice
+  riskLevel: 'safe' | 'low' | 'medium' | 'high' | 'extreme';
+  potentialOutcome: string; // What could realistically happen
+}
+
+/**
+ * Generates the choice expansion context block injected into the AI prompt.
+ * The AI reads this and generates 8-15 choices that are contextually appropriate.
+ */
+export async function buildChoiceExpansionBlock(
+  novelId: number,
+  primaryEntityUid: string | undefined,
+  genre: string,
+  currentLocation: string,
+  playerAction: string,
+  currentArc: string,
+  sceneCount: number,
+): Promise<string> {
+  const soul  = primaryEntityUid ? await getEntitySoul(novelId, primaryEntityUid) : null;
+  const goals = primaryEntityUid ? await getEntityGoals(novelId, primaryEntityUid) : null;
+  const fp    = primaryEntityUid ? await getEntityFingerprint(novelId, primaryEntityUid) : null;
+
+  const categories = buildCategoryGuidance(soul, genre, currentLocation, sceneCount);
+  const antiPatterns = buildAntiPatterns(genre, soul);
+  const probeCandidates = soul ? buildProbeChoices(soul) : [];
+  const offerCandidates = soul && goals ? buildOfferChoices(soul, goals) : [];
+  const entitySpecific = soul ? buildEntitySpecificChoices(soul, fp) : [];
+
+  return `
+=== CHOICE EXPLOSION MANDATE ===
+
+MINIMUM CHOICES THIS SCENE: 8
+TARGET CHOICES THIS SCENE: 10-12
+MAXIMUM CHOICES: 15
+
+REQUIRED CHOICE CATEGORIES (must include at least one from each):
+
+1. DIRECT ACTION choices (2-3):
+   Physical or verbal actions that directly advance the immediate situation.
+   Examples for this genre/location: ${getGenreActionExamples(genre, currentLocation).join(' | ')}
+
+2. INVESTIGATION/OBSERVATION choices (1-2):
+   The MC can look more carefully, listen, smell, or analyze something in the scene.
+   Always include one "read the environment" option and one "read this specific person" option.
+   Examples: Notice something odd about their hands | Study the room's exits | Listen to what they aren't saying
+
+3. DIALOGUE choices — DIRECT (1-2):
+   The MC speaks plainly and commits to a position.
+   Range from firm to confrontational. NEVER use generic phrasing.
+   These should feel like something THIS MC in THIS genre would actually say.
+
+4. DIALOGUE choices — STRATEGIC (1-2):
+   The MC speaks, but with a hidden purpose. Half-truths, deflections, tests.
+   These reveal information asymmetry — the MC knows something, or is pretending they do.
+
+5. EMOTIONAL/RELATIONAL choices (1-2):
+   The MC expresses something real — vulnerability, anger, care, grief.
+   These are risk: they open the MC up. But they move relationships faster than anything else.
+   Examples: Admit you're afraid | Tell them what you're actually looking for | Show the wound they don't know about
+
+${soul ? `6. ENTITY-SPECIFIC probe choices (1-2):
+   These are choices that ONLY make sense given what we know about ${soul.display_name}.
+   They test, appeal to, or challenge their specific soul data.
+${probeCandidates.slice(0, 4).map(c => `   • ${c}`).join('\n')}` : ''}
+
+${soul && goals ? `7. OFFER/DEMAND choices (0-2):
+   Based on ${soul.display_name}'s known goals, the MC could offer something they want
+   or demand something they have.
+${offerCandidates.slice(0, 3).map(c => `   • ${c}`).join('\n')}` : ''}
+
+8. WITHDRAWAL/REFRAME choices (1):
+   The MC can step back, change topic, leave, buy time, or explicitly refuse.
+   These are not "nothing" choices — they carry information and signal something.
+   Examples: Leave without another word | Change the subject completely | Ask for time before deciding
+
+9. UNEXPECTED/LATERAL choices (1-2):
+   Choices that break the expected pattern of this interaction.
+   Something that catches everyone off guard, including the entity.
+   ${getGenreLateralExamples(genre).join(' | ')}
+
+ENTITY-SPECIFIC BEHAVIOR NOTES (${soul ? soul.display_name : 'current NPC'}):
+${entitySpecific.join('\n')}
+
+ANTI-PATTERNS — NEVER generate these:
+${antiPatterns.map(p => `  ✗ ${p}`).join('\n')}
+
+CHOICE FORMATTING RULES:
+  • Each choice is 6-16 words in first person
+  • Specific not generic: "Tell them you saw the body" not "Say something"
+  • Every choice must be physically/socially possible given the current scene
+  • Vary the energy: some choices lean forward, some hold ground, some step back
+  • At least 2 choices should feel slightly risky to attempt
+  • At least 1 choice should feel genuinely kind or generous
+  • At least 1 choice should feel cold or calculating
+  • At least 1 choice should be impossible to predict
+
+=== END CHOICE EXPLOSION MANDATE ===
+  `.trim();
+}
+
+function buildCategoryGuidance(soul: EntitySoul | null, genre: string, location: string, sceneCount: number): string[] {
+  const base = ['direct action', 'observation', 'strategic dialogue', 'emotional honesty', 'withdrawal'];
+  if (sceneCount > 3)            base.push('reference to past scene');
+  if (soul?.has_rejected_mc)     base.push('reconciliation attempt');
+  if (soul?.mc_trust_score && soul.mc_trust_score > 70) base.push('trust-building disclosure');
+  return base;
+}
+
+function buildAntiPatterns(genre: string, soul: EntitySoul | null): string[] {
+  return [
+    'Generic triads: "Attack / Talk / Wait" — these are placeholders, not choices',
+    'Passive choices that defer agency: "Wait and see what happens"',
+    'Choices that repeat what the MC already did',
+    'Choices requiring knowledge the MC doesn\'t have yet',
+    'Genre-inappropriate options (a farmer shouldn\'t have an assassination option)',
+    soul ? `Choices inconsistent with ${soul.display_name}'s established character` : '',
+    'Any choice worded with "maybe" or "perhaps" — choices are decisions, not maybes',
+    'More than one "explain yourself" variant',
+    'Any choice framed as a question unless it is genuinely a pivotal question',
+  ].filter(Boolean) as string[];
+}
+
+function buildProbeChoices(soul: EntitySoul): string[] {
+  const choices: string[] = [];
+  const fears    = JSON.parse(soul.core_fears_json) as string[];
+  const values   = JSON.parse(soul.core_values_json) as string[];
+  const desires  = JSON.parse(soul.desires_json) as string[];
+
+  if (fears[0])   choices.push(`Mention something that touches on ${fears[0]} — see how they react`);
+  if (values[0])  choices.push(`Appeal to their stated value of ${values[0]} — test if it holds`);
+  if (desires[0]) choices.push(`Offer something related to ${desires[0]} — it might change the dynamic`);
+  if (soul.current_secret) choices.push(`Ask a question that circles close to what they're hiding`);
+  if (soul.current_goal)   choices.push(`Say something that would advance or threaten: "${soul.current_goal.slice(0, 40)}"`);
+
+  return choices;
+}
+
+function buildOfferChoices(soul: EntitySoul, goals: { immediate_goal_json: string }): string[] {
+  const immediate = JSON.parse(goals.immediate_goal_json) as { description: string; mc_is_obstacle: boolean };
+  const choices: string[] = [];
+  if (immediate.mc_is_obstacle) choices.push(`Offer to stop being in the way of: "${immediate.description.slice(0, 50)}"`);
+  else choices.push(`Offer to actively help with: "${immediate.description.slice(0, 50)}"`);
+  choices.push('Make a conditional offer: help them with something in exchange for information');
+  return choices;
+}
+
+function buildEntitySpecificChoices(soul: EntitySoul, fp: typeof import('../database/entityDeepDB').getEntityFingerprint extends (...a: any[]) => Promise<infer R> ? NonNullable<R> : never | null): string[] {
+  const lines: string[] = [];
+  if (soul.acceptance_state === 'hostile')   lines.push(`• ${soul.display_name} is HOSTILE — choices that try to apologize or reconcile face a wall; choices that show understanding of WHY they're hostile have a slim chance`);
+  if (soul.acceptance_state === 'bonded')    lines.push(`• ${soul.display_name} is BONDED — they can be trusted with real information; choices can be more direct and vulnerable`);
+  if (soul.acceptance_state === 'suspicious')lines.push(`• ${soul.display_name} is SUSPICIOUS — every choice the MC makes is being evaluated for ulterior motive; appearing too helpful will increase suspicion`);
+  if (soul.has_rejected_mc)                  lines.push(`• ${soul.display_name} has FORMALLY REJECTED the MC — words alone cannot fix this; only actions over multiple scenes can`);
+  if (soul.current_secret)                   lines.push(`• They are hiding: "${soul.current_secret.slice(0, 60)}" — choices that inadvertently get close will make them shut down or deflect`);
+  if (soul.mc_resentment_score > 70)         lines.push(`• Resentment is at ${soul.mc_resentment_score}/100 — warmth from the MC will be read as manipulation`);
+  return lines;
+}
+
+function getGenreActionExamples(genre: string, location: string): string[] {
+  const examples: Record<string, string[]> = {
+    zombie:      ['Use them as a distraction', 'Check if the perimeter is still secure', 'Take the supplies before explaining yourself'],
+    cultivation: ['Demonstrate your cultivation level — or hide it', 'Challenge them to a brief exchange of techniques', 'Show respect in the formal manner of this sect'],
+    mafia:       ['Make the offer directly — no theater', 'Place your weapon on the table', 'Name someone you both know'],
+    cyberpunk:   ['Run a surface scan of their hardware', 'Drop a data chip — let them decide whether to pick it up', 'Invoke the contract you know exists'],
+    fantasy:     ['Draw on a small amount of power — just enough to be noticed', 'Name the faction you serve', 'Invoke the debt they owe'],
+    horror:      ['Don\'t move. Don\'t speak. Wait.', 'Put yourself between them and the door', 'Check what they\'re holding behind their back'],
+    romance:     ['Step closer', 'Say their name — just their name, nothing else', 'Do the thing they mentioned they needed done without being asked'],
+    military_war:['Identify yourself and your unit', 'Give the challenge code', 'Ask for their orders not their opinion'],
+  };
+  return examples[genre] ?? ['Act directly', 'Hold your position', 'Change the physical dynamic'];
+}
+
+function getGenreLateralExamples(genre: string): string[] {
+  const examples: Record<string, string[]> = {
+    zombie:      ['Ask what they were doing before all this', 'Give them the last of your clean water'],
+    cultivation: ['Bow — deeply, sincerely, surprising everyone including yourself', 'Ask about their master\'s master'],
+    mafia:       ['Laugh — genuinely', 'Tell a truth no one asked for'],
+    cyberpunk:   ['Go completely offline — pull the connection', 'Ask what they dream about'],
+    fantasy:     ['Sing — even badly', 'Name the thing everyone is pretending isn\'t there'],
+    horror:      ['Turn on every light', 'Ask it why'],
+    romance:     ['Do nothing — just stay present', 'Say the thing you rehearsed NOT saying'],
+    military_war:['Stand down unilaterally', 'Ask about their family'],
+  };
+  return examples[genre] ?? ['Do something no one expects', 'Break the pattern entirely'];
+}
+```
+
+---
+
+## STEP 11 — CONTEXTUAL AWARENESS ENGINE
+
+### File: `artifacts/eden-novel/src/services/entityAwarenessEngine.ts` (NEW)
+
+```typescript
+import { getEntitySoul } from '../database/entitySoulDB';
+import { getEntityFingerprint } from '../database/entityDeepDB';
+
+/**
+ * Generates what each entity specifically NOTICES about the current scene.
+ * Different people notice different things — a warrior sees threats, a merchant
+ * sees commerce, a grieving person sees ghosts of what was lost.
+ */
+export async function buildAwarenessBlock(
+  novelId: number,
+  entityUid: string,
+  displayName: string,
+  currentLocation: string,
+  sceneText: string,
+): Promise<string> {
+  const soul = await getEntitySoul(novelId, entityUid);
+  const fp   = await getEntityFingerprint(novelId, entityUid);
+  if (!soul) return '';
+
+  const pAxes   = JSON.parse(soul.personality_axes_json) as Record<string, number>;
+  const fears   = JSON.parse(soul.core_fears_json) as string[];
+  const values  = JSON.parse(soul.core_values_json) as string[];
+  const knowledge = fp ? JSON.parse(fp.random_knowledge_json) as string[] : [];
+
+  const noticesList: string[] = [];
+
+  // High aggression = notices threats first
+  if ((pAxes['aggression'] ?? 0) > 40) {
+    noticesList.push('THREAT SCAN FIRST: notes exits, weapons, outnumbering, anyone behind MC');
+  }
+
+  // High cynicism = notices what's missing or wrong
+  if ((pAxes['cynicism'] ?? 0) > 50) {
+    noticesList.push('INCONSISTENCY SCAN: notices what doesn\'t add up, what\'s too convenient, what\'s conspicuously absent');
+  }
+
+  // High warmth = notices people's states
+  if ((pAxes['warmth'] ?? 0) > 40) {
+    noticesList.push('PEOPLE SCAN: notes who looks tired, afraid, hopeful, or in pain — even before they say anything');
+  }
+
+  // Trauma-driven noticing
+  fears.forEach(fear => {
+    if (fear.includes('powerless'))   noticesList.push(`Notices power dynamics immediately — who has leverage over whom`);
+    if (fear.includes('betray'))      noticesList.push(`Eyes for loyalty signals: who is watching whom, who won't meet whose eye`);
+    if (fear.includes('abandon'))     noticesList.push(`Notes who is closest to the door, who looks like they're about to leave`);
+  });
+
+  // Domain expertise
+  if (knowledge.length > 0) {
+    noticesList.push(`EXPERTISE NOTICE: They know a lot about ${knowledge[0]} — relevant details in the scene will catch their eye immediately`);
+  }
+
+  // Values drive attention
+  values.forEach(value => {
+    if (value.includes('loyalty'))    noticesList.push('Notices when people act against their stated loyalties');
+    if (value.includes('power'))      noticesList.push('Catalogues sources of power in every room — money, weapons, information, social position');
+    if (value.includes('survival'))   noticesList.push('Automatically assesses: how many ways can I die here? How many can I avoid?');
+  });
+
+  return `
+  AWARENESS FILTERS (${displayName} will specifically NOTICE these things):
+${noticesList.slice(0, 4).map(n => `    • ${n}`).join('\n')}
+    
+  The narrator should give ${displayName} a line or behavioral beat that shows them
+  noticing something specific — this is what makes them feel real vs. generic.
+  They should notice something the MC missed, or the same thing but interpret it differently.
+  `.trim();
+}
+```
+
+---
+
+## STEP 12 — PERSONALITY EVOLUTION SERVICE
+
+### File: `artifacts/eden-novel/src/services/entityEvolutionService.ts` (NEW)
+
+```typescript
+import { getEntitySoul, updateEntitySoul } from '../database/entitySoulDB';
+
+/**
+ * Slowly shifts personality axes based on cumulative experiences.
+ * Called every 5 scenes for each entity to create genuine character growth.
+ */
+export async function evolveEntityPersonality(
+  novelId: number,
+  entityUid: string,
+  scenesSinceLastEvolution: number,
+): Promise<void> {
+  if (scenesSinceLastEvolution < 5) return;
+
+  const soul = await getEntitySoul(novelId, entityUid);
+  if (!soul) return;
+
+  const pAxes = JSON.parse(soul.personality_axes_json) as Record<string, number>;
+  const changed: Record<string, number> = { ...pAxes };
+
+  // High resentment erodes warmth over time
+  if (soul.mc_resentment_score > 70 && pAxes['warmth'] > -50) {
+    changed['warmth'] = Math.max(-100, (pAxes['warmth'] ?? 0) - 3);
+    changed['cynicism'] = Math.min(100, (pAxes['cynicism'] ?? 0) + 2);
+  }
+
+  // High trust increases openness over time
+  if (soul.mc_trust_score > 75 && pAxes['openness'] < 80) {
+    changed['openness'] = Math.min(100, (pAxes['openness'] ?? 0) + 2);
+    changed['cynicism'] = Math.max(-100, (pAxes['cynicism'] ?? 0) - 1);
+  }
+
+  // In crisis reduces stability markers
+  if (soul.mc_resentment_score > 80) {
+    changed['aggression'] = Math.min(100, (pAxes['aggression'] ?? 0) + 3);
+  }
+
+  // Bonded state slowly increases warmth
+  if (soul.acceptance_state === 'bonded' || soul.acceptance_state === 'devoted') {
+    changed['warmth'] = Math.min(100, (pAxes['warmth'] ?? 0) + 1);
+  }
+
+  await updateEntitySoul(novelId, entityUid, {
+    personality_axes_json: JSON.stringify(changed),
+  });
+}
+
+/**
+ * Checks if a character should have a breakthrough moment
+ * (a major personality shift from a pivotal scene).
+ */
+export async function checkBreakthroughCondition(
+  novelId: number,
+  entityUid: string,
+  fullSceneText: string,
+): Promise<void> {
+  const soul = await getEntitySoul(novelId, entityUid);
+  if (!soul) return;
+
+  const text = fullSceneText.toLowerCase();
+  const pAxes = JSON.parse(soul.personality_axes_json) as Record<string, number>;
+
+  // Witnessing extreme sacrifice can reduce cynicism dramatically
+  if (/sacrificed|gave their life|died for|laid down/.test(text) && (pAxes['cynicism'] ?? 0) > 40) {
+    const newAxes = { ...pAxes, cynicism: Math.max(0, (pAxes['cynicism'] ?? 0) - 15) };
+    await updateEntitySoul(novelId, entityUid, { personality_axes_json: JSON.stringify(newAxes) });
+  }
+
+  // Deep betrayal crystallizes cynicism
+  if (/betrayed|used me|was lying|played me/.test(text) && (pAxes['cynicism'] ?? 0) < 80) {
+    const newAxes = { ...pAxes, cynicism: Math.min(100, (pAxes['cynicism'] ?? 0) + 20), warmth: Math.max(-50, (pAxes['warmth'] ?? 0) - 10) };
+    await updateEntitySoul(novelId, entityUid, { personality_axes_json: JSON.stringify(newAxes) });
+  }
+}
+```
+
+---
+
+## STEP 13 — DEEP CONTEXT BUILDER (assembles all v2 blocks)
+
+### File: `artifacts/eden-novel/src/services/entityDeepContextBuilder.ts` (NEW)
+
+```typescript
+import { buildWorldModelBlock } from './entityWorldModelService';
+import { buildGoalBlock } from './entityGoalService';
+import { buildFingerprintBlock } from './entityBehaviorService';
+import { buildRelationshipWebBlock } from './entityRelationshipGraph';
+import { generateSocialReadBlock } from './entitySocialEngine';
+import { assessSceneStakes } from './entityThreatAssessor';
+import { buildAwarenessBlock } from './entityAwarenessEngine';
+import { buildChoiceExpansionBlock } from './entityChoiceExpander';
+import { getEntitySoul } from '../database/entitySoulDB';
+import { initializeCrossEntityRelationships } from './entityRelationshipGraph';
+import { upsertEntityWorldModel, upsertEntityGoals, upsertEntityFingerprint } from '../database/entityDeepDB';
+import { generateDefaultWorldBeliefs } from './entityWorldModelService';
+import { generateDefaultGoals } from './entityGoalService';
+import { generateDefaultFingerprint } from './entityBehaviorService';
+import type { EntitySoul } from '../database/db';
+
+/**
+ * Main v2 initialization. Called when a character's v2 data doesn't exist yet.
+ */
+export async function initEntityDeepData(
+  novelId: number,
+  entityUid: string,
+  displayName: string,
+  role: string,
+  genre: string,
+): Promise<void> {
+  // World model
+  const beliefs = generateDefaultWorldBeliefs(role, genre);
+  await upsertEntityWorldModel(novelId, entityUid, {
+    world_rules_beliefs_json: JSON.stringify(beliefs),
+  });
+
+  // Goal hierarchy
+  const goals = generateDefaultGoals(role, genre, displayName);
+  await upsertEntityGoals(novelId, entityUid, {
+    immediate_goal_json:   JSON.stringify(goals.immediate),
+    short_term_goal_json:  JSON.stringify(goals.shortTerm),
+    medium_term_goal_json: JSON.stringify(goals.mediumTerm),
+    life_goal_json:        JSON.stringify(goals.lifeGoal),
+  });
+
+  // Behavioral fingerprint
+  const fp = generateDefaultFingerprint(role, genre);
+  await upsertEntityFingerprint(novelId, entityUid, {
+    vocabulary_level:         fp.vocabularyLevel,
+    speech_quirks_json:       JSON.stringify(fp.speechQuirks),
+    deflection_phrases_json:  JSON.stringify(fp.deflectionPhrases),
+    lying_tells_json:         JSON.stringify(fp.lyingTells),
+    truth_signals_json:       JSON.stringify(fp.truthSignals),
+    nervous_habits_json:      JSON.stringify(fp.nervousHabits),
+    comfort_rituals_json:     JSON.stringify(fp.comfortRituals),
+    dominance_signals_json:   JSON.stringify(fp.dominanceSignals),
+    random_knowledge_json:    JSON.stringify(fp.randomKnowledge),
+    pet_hates_json:           JSON.stringify(fp.petHates),
+    small_pleasures_json:     JSON.stringify(fp.smallPleasures),
+    superstitions_json:       JSON.stringify(fp.superstitions),
+    how_they_process_problems:   fp.problemProcessing,
+    how_they_handle_uncertainty: fp.uncertaintyHandling,
+    how_they_receive_criticism:  fp.criticismReaction,
+  });
+}
+
+/**
+ * Builds the COMPLETE v2 deep context for all entities in a scene.
+ * This is injected into the AI prompt in addition to v1 soul blocks.
+ */
+export async function buildDeepSceneContext(
+  novelId: number,
+  presentEntities: Array<{ uid: string; name: string; role: string }>,
+  mcUid: string,
+  genre: string,
+  currentLocation: string,
+  playerAction: string,
+  currentArc: string,
+  sceneCount: number,
+  timelineId: string,
+): Promise<string> {
+  if (presentEntities.length === 0) return '';
+
+  // Lazy-init v2 data for any entity that doesn't have it yet
+  for (const entity of presentEntities) {
+    const { getEntityWorldModel } = await import('../database/entityDeepDB');
+    const hasV2 = await getEntityWorldModel(novelId, entity.uid);
+    if (!hasV2) {
+      await initEntityDeepData(novelId, entity.uid, entity.name, entity.role, genre);
+    }
+  }
+
+  // Initialize cross-entity relationships
+  await initializeCrossEntityRelationships(novelId, presentEntities);
+
+  const allUids = presentEntities.map(e => e.uid);
+  const sections: string[] = [];
+
+  sections.push(`\n\n╔══════════════════════════════════════════════════════════════════╗`);
+  sections.push(`║         LIVING ENTITY DEEP CONTEXT v2 — READ AND FOLLOW        ║`);
+  sections.push(`╚══════════════════════════════════════════════════════════════════╝`);
+  sections.push(`ENTITIES IN THIS SCENE: ${presentEntities.map(e => `${e.name}(${e.role})`).join(', ')}`);
+  sections.push(`Every entity below is a full person with history, goals, and will.\n`);
+
+  for (const entity of presentEntities) {
+    const soul = await getEntitySoul(novelId, entity.uid);
+    if (!soul) continue;
+
+    sections.push(`\n━━━ ${entity.name.toUpperCase()} (${entity.role}) ━━━`);
+
+    const [worldModelBlock, goalBlock, fpBlock, relWebBlock, socialBlock, stakesBlock, awarenessBlock] = await Promise.all([
+      buildWorldModelBlock(novelId, entity.uid, entity.name),
+      buildGoalBlock(novelId, entity.uid, entity.name),
+      buildFingerprintBlock(novelId, entity.uid, entity.name),
+      buildRelationshipWebBlock(novelId, entity.uid, entity.name, allUids),
+      generateSocialReadBlock(novelId, entity.uid, entity.name, playerAction),
+      assessSceneStakes(novelId, entity.uid, entity.name, playerAction, currentLocation),
+      buildAwarenessBlock(novelId, entity.uid, entity.name, currentLocation, playerAction),
+    ]);
+
+    if (worldModelBlock)  sections.push(worldModelBlock);
+    if (goalBlock)        sections.push(goalBlock);
+    if (fpBlock)          sections.push(fpBlock);
+    if (relWebBlock)      sections.push(relWebBlock);
+    if (socialBlock)      sections.push(socialBlock);
+    if (stakesBlock)      sections.push(stakesBlock);
+    if (awarenessBlock)   sections.push(awarenessBlock);
+  }
+
+  // Choice expansion block (uses primary/first entity as context)
+  const primaryUid = presentEntities[0]?.uid;
+  const choiceBlock = await buildChoiceExpansionBlock(
+    novelId, primaryUid, genre, currentLocation, playerAction, currentArc, sceneCount
+  );
+  sections.push(`\n${choiceBlock}`);
+
+  sections.push(`\n╔══════════════════════════════════════════════════════════════════╗`);
+  sections.push(`║                END OF LIVING ENTITY DEEP CONTEXT                ║`);
+  sections.push(`╚══════════════════════════════════════════════════════════════════╝\n`);
+
+  return sections.join('\n');
+}
+```
+
+---
+
+## STEP 14 — NEW PRESET FILES (6)
+
+### `artifacts/eden-novel/src/presets/entity_deep_knowledge.ts` (NEW)
+
+```typescript
+export default `
+=== ENTITY DEEP KNOWLEDGE PROTOCOL ===
+
+KNOWLEDGE IS NOT EQUAL ACROSS CHARACTERS
+Each entity knows different things. Respects different authorities. Believes different lies.
+
+LAYER 1 — CONFIRMED FACTS (they know and are certain)
+  Write these with confidence in their speech and actions.
+  They don't hedge. They don't qualify. They KNOW this.
+
+LAYER 2 — STRONG BELIEFS (they believe and act as if true, but could be wrong)
+  Their behavior reflects this belief fully. If it's wrong, they are sincerely wrong.
+  When reality contradicts a belief, they feel disoriented and may deny before accepting.
+
+LAYER 3 — ACTIVE SUSPICIONS (they think this is true but haven't confirmed)
+  They probe for confirmation. They interpret ambiguous evidence as confirmation.
+  They watch for it. They listen for it. It's a lens on everything.
+
+LAYER 4 — DELIBERATE IGNORANCE (they know but pretend not to)
+  This is the most dangerous layer. They refuse to acknowledge something they've seen.
+  It shows in micro-expressions, avoidance of certain topics, discomfort under questioning.
+  If pressed directly, they deflect — they will not confront what they've locked away.
+
+LAYER 5 — FALSE BELIEFS (they believe something factually wrong)
+  Write their behavior as if the false belief is true. They are not lying — they are wrong.
+  The MC may know the truth. This creates dramatic tension: correct them, use the gap, or stay quiet?
+
+LAYER 6 — MC-SPECIFIC KNOWLEDGE
+  What they know about the MC is INCOMPLETE and possibly WRONG.
+  They fill in gaps with their own projections, fears, and experience of similar people.
+  Their "working theory" about the MC colors how they interpret every MC action.
+  IMPORTANT: They may suspect something about the MC that is actually true. Or false.
+  Either way, they act on their theory, not on the truth they don't have.
+
+KNOWLEDGE INJECTION RULES:
+  When a character has confirmed knowledge of something relevant: they act with certainty
+  When they have a suspicion confirmed by current events: show the click of recognition
+  When reality contradicts a belief: show a moment of recalibration — not instant acceptance
+  When a topic hits their forbidden knowledge: they deflect, leave, or shut down
+=== END ENTITY DEEP KNOWLEDGE PROTOCOL ===
+`;
+```
+
+### `artifacts/eden-novel/src/presets/entity_world_model.ts` (NEW)
+
+```typescript
+export default `
+=== ENTITY WORLD MODEL PROTOCOL ===
+
+EACH CHARACTER HAS A DIFFERENT MAP OF REALITY
+
+Their world model is built from:
+  • Their own experiences (weighted heavily)
+  • What trusted people told them (weighted by relationship)
+  • What enemies and strangers told them (heavily discounted or inverted)
+  • What they observed but misunderstood (distorted)
+  • What they were taught (may be propaganda, dogma, or tradition)
+
+WRITING FROM THE WORLD MODEL:
+  Their world model determines what they EXPECT to happen before it happens.
+  It determines what surprises them. What confirms their view. What shatters it.
+  When events match their world model: they feel validated and act with confidence.
+  When events contradict it: they first try to explain it away, THEN recalibrate.
+
+SAFE/DANGEROUS GEOGRAPHY:
+  Characters don't move randomly through space.
+  They gravitate toward places where their past says they are safe.
+  They avoid places their world model marks as dangerous.
+  When forced into dangerous places, they are more vigilant, more reactive.
+
+POWER STRUCTURE MAP:
+  They know who can hurt them and who can't. Who owes them. Who they owe.
+  This shapes every request they make and every refusal.
+  Asking for help from someone above them in the power structure costs something.
+  Helping someone below them is an investment they expect to collect on.
+
+MC MODEL:
+  By now they have formed a theory about the MC.
+  This theory is based on limited data. It may be wrong.
+  They are watching for evidence that confirms or denies it.
+  Write them as an intelligent person who is LEARNING about the MC —
+  not as someone who instantly understands them.
+
+WORLD RULES BELIEFS:
+  These are their operating assumptions about how reality works.
+  These are NEVER stated directly in dialogue — they are expressed through choices.
+  A character who believes "kindness is a transaction" will not receive kindness freely.
+  A character who believes "power is the only language" will not respond to appeals to conscience.
+  Make these beliefs SHOW rather than tell.
+=== END ENTITY WORLD MODEL PROTOCOL ===
+`;
+```
+
+### `artifacts/eden-novel/src/presets/entity_social_intelligence.ts` (NEW)
+
+```typescript
+export default `
+=== ENTITY SOCIAL INTELLIGENCE PROTOCOL ===
+
+CHARACTERS ARE NOT NAIVE — THEY READ ROOMS, PEOPLE, AND POWER
+
+POWER READING:
+  Every character is constantly evaluating:
+    1. Who in this room has the most power to hurt me?
+    2. Who in this room could I hurt if necessary?
+    3. Where is the MC in this hierarchy?
+    4. What does the current power balance mean for what I can safely do?
+  
+  This evaluation shapes their POSTURE, VOCABULARY, and WILLINGNESS TO ENGAGE.
+  They do not speak the same way to someone they could crush as to someone who could crush them.
+
+LIE DETECTION:
+  Characters with high cynicism or low trust in the MC actively look for tells.
+  When they suspect lying:
+    They ask the same question twice in different phrasing
+    They go quiet and watch the reaction
+    They introduce a false assumption and see if it gets corrected
+    They mention something that would only matter if the lie were true
+  
+  They do NOT accuse directly unless trust is broken or they have hard evidence.
+  The moment of lie detection is internal — they absorb it, file it, and continue.
+  Their behavior shifts subtly — slightly less information, slightly more distance.
+
+MANIPULATION DETECTION:
+  Sophisticated characters notice manipulation patterns:
+    Flattery that comes before a request
+    Engineered sympathy (sharing personal pain to create reciprocal obligation)
+    False urgency (this offer expires soon)
+    Exclusivity framing (you're the only one I'm telling this)
+  
+  When detected, they don't call it out — they flip the script silently.
+  They use the manipulation attempt as information about the MC.
+
+WHAT THEY WANT FROM THIS CONVERSATION:
+  Every interaction has an agenda, even if the agenda is "survive this conversation."
+  Characters are not passive. They are extracting:
+    Information (what do you know? what do you want? what are your resources?)
+    Leverage (what can I use against you later if needed?)
+    Commitment (get you to promise something, even implicitly)
+    Assessment (figure out if you are a threat, asset, or irrelevance)
+  
+  While appearing to answer questions, they are asking their own. Internally.
+  Write their visible cooperation as a surface over their invisible evaluation.
+
+SOCIAL ENERGY MANAGEMENT:
+  Characters have a social energy budget. They decide how much to spend on you.
+  Early conversations: low investment, watching for ROI.
+  Bonded relationships: will spend real emotional energy.
+  Hostile relationships: conserve energy for the moment it matters.
+=== END ENTITY SOCIAL INTELLIGENCE PROTOCOL ===
+`;
+```
+
+### `artifacts/eden-novel/src/presets/entity_choice_explosion.ts` (NEW)
+
+```typescript
+export default `
+=== CHOICE EXPLOSION PROTOCOL — MANDATORY ===
+
+MINIMUM 8 CHOICES. TARGET 10-12. ABSOLUTE MAXIMUM 15.
+
+WHY THIS MATTERS:
+  Choices are how the player participates in the story.
+  Three generic choices tell the player the story doesn't believe in them.
+  Ten specific, contextual choices tell the player: you are actually HERE.
+  Every additional quality choice is an invitation to engage more deeply.
+
+WHAT MAKES A CHOICE FEEL REAL:
+  1. It is physically possible given the current scene
+  2. It is something THIS MC would plausibly do given their traits
+  3. It has a different energy than every other choice on the list
+  4. It has a consequence the player can anticipate — even if they're wrong
+  5. It is specific enough to paint a picture: "Ask about the burn on their wrist" not "Ask a question"
+
+CHOICE TONE SPECTRUM — use all of these in every scene:
+  AGGRESSIVE:    Confront directly, demand, threaten, challenge
+  ASSERTIVE:     State your position without apology
+  STRATEGIC:     Act with a hidden purpose; say one thing, mean another
+  EXPLORATORY:   Probe for information, ask questions, observe
+  EMPATHETIC:    Respond to their emotional state, not just their words
+  VULNERABLE:    Share something real; accept a risk
+  PRAGMATIC:     Ignore the emotional dimension, focus on the practical
+  UNEXPECTED:    Break the expected pattern; do what no one anticipates
+  WITHDRAWAL:    Step back, delay, change the subject, leave
+
+ENTITY-SPECIFIC CHOICES (must appear in every scene):
+  At least 2 choices must be shaped by who the present entity SPECIFICALLY IS.
+  These are choices that ONLY make sense because of what we know about them.
+  Examples:
+    - If they've rejected the MC: one choice that shows the MC understands WHY
+    - If they have a secret: one choice that inches close to it without naming it
+    - If they have a goal the MC could help: one choice that offers that help
+    - If they're suppressing an emotion: one choice that creates space for it to surface
+
+ENVIRONMENT CHOICES:
+  At least 1 choice must use the physical environment.
+  What is actually in the room? The weather? The time of day?
+  These choices ground the scene in reality:
+    "Knock over the lamp — create a distraction"
+    "Step into the rain — let them decide to follow or not"
+    "Pick up the thing they left on the table"
+
+METACHOICES (available in any scene):
+  At least 1 "information-gathering" choice: the MC looks, listens, reads the room
+  At least 1 "change the frame" choice: the MC refuses the terms of the interaction
+  At least 1 "wait" choice: the MC does nothing and lets silence work
+
+FORBIDDEN CHOICE PATTERNS:
+  ✗ "Attack / Negotiate / Wait" triads — this is a placeholder, not a choice list
+  ✗ Any choice starting with "Maybe" or "Perhaps"
+  ✗ Any choice that repeats the same approach with different words
+  ✗ Any choice that requires knowledge the MC hasn't acquired
+  ✗ Any choice that is physically impossible in the current scene
+  ✗ More than one "ask them a direct question about X" choice
+  ✗ Generic kindness: "Be kind" — specify the kindness
+  ✗ Generic aggression: "Attack" — specify the attack
+=== END CHOICE EXPLOSION PROTOCOL ===
+`;
+```
+
+### `artifacts/eden-novel/src/presets/entity_behavioral_fingerprint.ts` (NEW)
+
+```typescript
+export default `
+=== BEHAVIORAL FINGERPRINT PROTOCOL ===
+
+EVERY CHARACTER MUST HAVE A RECOGNIZABLE VOICE AND PRESENCE
+
+THE FINGERPRINT IS NOT DECORATION — IT IS THE CHARACTER
+
+Vocabulary Level:
+  Rough/slang:     Short sentences. Contractions. No elaborate metaphors. Direct.
+  Common:          Normal conversational register. Clear. Accessible.
+  Educated:        Precise word choice. Will correct imprecision. Longer sentences.
+  Scholarly:       References, analogies to obscure sources, conditional phrasing.
+  Archaic:         Older register, formal address, certain topics are unsuitable for mention.
+  Technical:       Domain vocabulary bleeds into all speech. Names things specifically.
+  Slang-heavy:     Idiom-dense. Meaningful gaps in formal register. Colorful.
+
+SPEECH QUIRKS ARE NOT OPTIONAL:
+  Every character has at least 2 speech quirks. These appear in EVERY scene they are in.
+  Not as a performance — as a genuine pattern the writer is obligated to follow.
+  Examples:
+    "Never uses contractions" — even under stress, even when tired
+    "Ends observations with a question" — makes even statements sound open
+    "Uses the passive voice to avoid assigning blame" — "mistakes were made"
+    "Third-person self-reference when nervous" — "Yura doesn't think that's right"
+    "Counts things when overwhelmed" — something to focus on
+    "Speaks in threes" — always three examples, three adjectives, three options
+
+DEFLECTION PHRASES:
+  When changing subject or avoiding a question, the character uses THEIR phrases.
+  Not generic deflection. Not "I don't want to talk about that."
+  Something specific that sounds like them.
+  The phrase should be consistent enough that the reader recognizes it.
+
+LYING TELLS:
+  These are PHYSICAL — described in narration, not in dialogue.
+  They are consistent for this character. Every lie shows the same tell.
+  The reader learns to recognize it before the MC does.
+  The character is unaware they do it.
+
+TRUTH SIGNALS:
+  Equal importance to lying tells. When truly honest, something physical signals it.
+  Often the absence of the nervous behavior rather than a new behavior.
+  Voice quality, eye contact, body stillness, shortening of sentences.
+
+NERVOUS HABITS AND COMFORT RITUALS:
+  Nervous habits appear under stress. Comfort rituals appear when they need to self-soothe.
+  They should feel earned — an anxious person fidgets with something that was once important.
+  A controlled person counts things — control is the only comfort available.
+
+RANDOM KNOWLEDGE:
+  This is the detail that makes characters feel like they existed before the story.
+  They know something specific and deep about an unexpected topic.
+  When the topic comes up, they cannot help engaging with it — it's the one place their guard drops.
+  "She knew everything about the migratory patterns of birds in this region" — not because it matters, because she grew up watching them.
+
+PET HATES AND SMALL PLEASURES:
+  The granular, specific texture of a real personality.
+  Pet hates: small, irrational, consistent. They grimace at wasted food every time.
+  Small pleasures: genuine, simple, available. The moment a plan comes together.
+  These surface in passing — a look, a pause, a small private satisfaction or irritation.
+  They are not announced. They are glimpsed.
+=== END BEHAVIORAL FINGERPRINT PROTOCOL ===
+`;
+```
+
+### `artifacts/eden-novel/src/presets/entity_relationship_web.ts` (NEW)
+
+```typescript
+export default `
+=== ENTITY RELATIONSHIP WEB PROTOCOL ===
+
+CHARACTERS HAVE LIVES OUTSIDE THE MC
+
+THE MOST IMPORTANT RULE:
+  Every character's relationship to the MC exists inside a web of relationships they already have.
+  Their ally is someone's enemy. Their enemy is someone's protector.
+  The MC stepping into this web creates ripples they cannot fully see.
+
+MULTI-ENTITY SCENES:
+  When multiple characters are present, their relationships with EACH OTHER drive the scene
+  as much as their relationships with the MC.
+  
+  A scene with the MC, a loyal ally, and a neutral merchant is three separate relationships:
+    MC ↔ ally: trust, history, expectation
+    MC ↔ merchant: suspicion, calculation, evaluation
+    ally ↔ merchant: a history the MC doesn't know about
+  
+  The third relationship (ally ↔ merchant) will surface in glances, word choices, and tension
+  that the MC cannot fully decode. This is normal. Real social scenes work this way.
+
+DEBT AND OBLIGATION:
+  The debt score between two characters creates obligation.
+  Positive debt: you are owed — you can call in a favor.
+  Negative debt: you owe — you feel the weight of it.
+  Characters who owe each other are not free agents.
+  The debt shapes tone, what is offered, what is demanded, what is kept silent.
+
+HIDDEN RELATIONSHIP STATES:
+  is_lying_to_b:        The character maintains a false front with this specific person.
+                        The lie shapes every interaction — they cannot relax with them.
+  is_protecting_b:      They are working to shield this person from something.
+                        This creates extra vigilance, possible deflection of MC questions about them.
+  is_working_against_b: They are actively undermining this person.
+                        They may appear friendly or neutral as cover.
+                        If the MC seems useful, they may try to recruit them into opposition.
+
+RELATIONSHIP EVOLUTION:
+  Relationships between NPCs change based on story events — not just MC actions.
+  If the MC's action benefits person A at B's expense:
+    A's relationship to MC may improve
+    B's relationship to MC may worsen
+    A and B's relationship to each other also shifts
+  
+  All three relationship edges must reflect the event.
+
+POWER DIFFERENTIAL:
+  Not all relationships are between equals.
+  High positive power differential: this character dominates the other.
+  They speak first. They define the terms. The other defers or pays a cost.
+  High negative power differential: this character is dominated.
+  They hedge. They soften their words. They look for permission or signs of approval.
+  In scenes where a character's power differential with another present entity is extreme,
+  that dynamic will be visible regardless of what the MC is doing.
+=== END ENTITY RELATIONSHIP WEB PROTOCOL ===
+`;
+```
+
+---
+
+## STEP 15 — MODIFY presetManager.ts
+
+Find `getGenreSystemPrompt()` → find the end of the basePresets array.
+ADD these 6 new presets after the v1 entity presets:
+
+```typescript
+// ADD these 6 after entity_memory_recall (the last v1 preset):
+'entity_deep_knowledge',
+'entity_world_model',
+'entity_social_intelligence',
+'entity_choice_explosion',
+'entity_behavioral_fingerprint',
+'entity_relationship_web',
+```
+
+---
+
+## STEP 16 — MODIFY orchestrationService.ts
+
+### Addition 1: New imports at top
+
+```typescript
+import { buildDeepSceneContext } from './entityDeepContextBuilder';
+import { inferMCModelUpdate } from './entityWorldModelService';
+import { witnessEvent } from './entityRumorNetwork';
+import { evolveEntityPersonality, checkBreakthroughCondition } from './entityEvolutionService';
+import { updateGoalProgress } from '../database/entityDeepDB';
+```
+
+### Addition 2: Inside `generateNextScene()`, AFTER the v1 entity context block is built
+
+Find the line `const entityContextBlock = await buildSceneEntityContext(...)` (from v1).
+AFTER it, ADD:
+
+```typescript
+// ─── LES v2: Build deep entity context ──────────────────────────────────────
+const presentEntitiesForV2 = characters
+  .filter(c => c.role !== 'protagonist' && c.status === 'alive')
+  .map(c => ({ uid: c.internal_uid, name: c.display_name, role: c.role }));
+
+const deepEntityContext = await buildDeepSceneContext(
+  novelId,
+  presentEntitiesForV2,
+  mcUid,
+  genre,
+  ws.current_location ?? '',
+  userAction,
+  ws.current_arc ?? 'Prologue',
+  ws.current_scene ?? 0,
+  timelineId,
+);
+```
+
+### Addition 3: Inject deepEntityContext into the userPrompt
+
+Find where `entityContextBlock` is added to the user prompt. CHANGE:
+```typescript
+entityContextBlock,
+```
+to:
+```typescript
+entityContextBlock,
+deepEntityContext,    // ← v2 deep context (appended after v1)
+```
+
+### Addition 4: After generation completes (after handleEntityTags call), ADD:
+
+```typescript
+// ─── LES v2: Post-generation updates ─────────────────────────────────────────
+if (!dryRun) {
+  // Update MC models for all present entities
+  for (const uid of presentNonMcUids) {
+    await inferMCModelUpdate(novelId, uid, userAction, fullText);
+  }
+
+  // Record witnessed events for all present entities
+  const eventSummary = fullText.slice(0, 200).replace(/\/[^/]+\//g, '').trim();
+  for (const uid of presentNonMcUids) {
+    await witnessEvent(novelId, uid, eventSummary);
+  }
+
+  // Personality evolution (every 5th scene)
+  const sceneNum = ws.current_scene ?? 0;
+  if (sceneNum % 5 === 0) {
+    for (const uid of presentNonMcUids) {
+      await evolveEntityPersonality(novelId, uid, 5);
+    }
+  }
+
+  // Breakthrough detection
+  for (const uid of presentNonMcUids) {
+    await checkBreakthroughCondition(novelId, uid, fullText);
+  }
+}
+```
+
+---
+
+## STEP 17 — MODIFY entityContextBuilder.ts (v1 file)
+
+Find the existing `buildSceneEntityContext()` function.
+The function currently ends with a return. This file stays as-is.
+The v2 deep context is a separate addition built in `entityDeepContextBuilder.ts`.
+No changes needed to the v1 file.
+
+---
+
+## STEP 18 — TYPECHECK
+
+```bash
+cd artifacts/eden-novel && npx tsc --noEmit 2>&1 | head -60
+```
+
+Fix all type errors. Common issues:
+- `mc_knowledge_score_proxy` used in `entityThreatAssessor.ts` — replace with `soul.mc_trust_score < 50`
+- `EntityBehavioralFingerprint` type in `buildEntitySpecificChoices` parameter — use `any` or import correctly
+- Missing await/async on some `import()` dynamic calls in `entityRelationshipGraph.ts` — make the function async properly
+- Ensure `EntityDecision` is imported in `entityAgencyService.ts` from `../database/db`
+
+The specific fix for the fingerprint parameter type issue in `entityChoiceExpander.ts`:
+Change:
+```typescript
+fp: typeof import('../database/entityDeepDB').getEntityFingerprint extends (...a: any[]) => Promise<infer R> ? NonNullable<R> : never | null
+```
+To:
+```typescript
+fp: import('../database/db').EntityBehavioralFingerprint | undefined
+```
+
+---
+
+## EXPECTED RESULT
+
+After v2 is implemented, a scene with a single NPC will contain:
+
+```
+AI PROMPT CONTENT PER ENTITY (before player action):
+
+V1 SOUL BLOCK (from v1 implementation):
+  Identity, emotions, memories, agency state, acceptance state (6-layer)
+
+V2 WORLD MODEL:
+  Their map of reality: power structures, safe/dangerous places,
+  beliefs about how the world works, currently tracking, wants to know,
+  full MC model (strength/intel/morality/dangerousness assessments + working theory)
+
+V2 GOAL HIERARCHY:
+  What they want NOW (immediate), THIS CHAPTER (short), THIS ARC (medium), THEIR WHOLE LIFE (life goal)
+  What they won't do, what they said they wouldn't do but already have, internal conflicts
+
+V2 BEHAVIORAL FINGERPRINT:
+  Exact vocabulary level, 3 speech quirks, deflection phrases,
+  lying tells, truth signals, nervous habits, comfort rituals,
+  what random subject they know everything about, pet hates, small pleasures, superstitions,
+  how they solve problems, handle uncertainty, receive criticism
+
+V2 RELATIONSHIP WEB:
+  Full relationship node for every other present entity:
+  trust/respect/fear/debt, history summary, unresolved tension,
+  what they want/fear from each, whether they are lying to them
+
+V2 SOCIAL INTELLIGENCE READ:
+  Power read, lie detection posture, what they are extracting from this conversation,
+  opportunity detection
+
+V2 STAKES ASSESSMENT:
+  Threat level and reason, opportunity level and reason, recommended personal stance
+
+V2 AWARENESS BLOCK:
+  What they specifically notice (shaped by personality, fears, values, domain knowledge)
+
+V2 CHOICE EXPLOSION BLOCK (scene-level, not per-entity):
+  8-15 choice categories with specific guidance, entity-specific probes,
+  environment choices, metachoices, anti-patterns list
+```
+
+Total context per entity: ~800-1200 words of dense, specific behavioral guidance.
+Total context for 3-entity scene: ~3000 words of behavioral specification.
+The AI generates characters who feel like they have lived entire lives.
+
+---
+
+*End of LES v2 prompt. Implement all 18 steps in order. TypeScript must pass before task is complete.*

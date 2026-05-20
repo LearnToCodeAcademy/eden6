@@ -1,0 +1,331 @@
+IMPORTANT:
+Create a REAL backend narrator/TTS system for Eden Novel using edge-tts.
+
+We are NO LONGER using:
+
+* Mistral narrator generation
+* Voxtral narrator pipeline
+* browser speech synthesis
+* speechSynthesis
+* Web Speech API
+
+Narration must now use ONLY:
+
+* edge-tts
+* backend-generated MP3 audio
+* internal app playback
+
+=========================================================
+FINAL ARCHITECTURE
+==================
+
+Frontend (React/Web/APK)
+↓
+POST /api/tts/speak
+↓
+Backend narrator server
+↓
+edge-tts generates MP3
+↓
+returns audioBase64
+↓
+frontend internal playback
+
+=========================================================
+IMPORTANT
+=========
+
+DO NOT open:
+
+* Windows Media Player
+* VLC
+* external MP3 players
+* browser downloads
+
+Narration audio must play INSIDE the app using:
+
+* HTMLAudioElement
+* audio blobs
+* internal queue playback
+
+=========================================================
+CREATE BACKEND
+==============
+
+Create a dedicated backend narrator service.
+
+Allowed:
+
+* Express
+* Fastify
+* Node backend
+
+Recommended file:
+
+```txt id="w2d8mu"
+/artifacts/api-server/src/routes/tts.ts
+```
+
+OR equivalent backend structure already used in the project.
+
+=========================================================
+INSTALL REQUIRED PACKAGES
+=========================
+
+Install:
+
+```bash id="m5p7sv"
+npm install edge-tts
+```
+
+=========================================================
+RESTORE THESE VOICES
+====================
+
+Use these narrator voices exactly:
+
+```ts id="q1x4on"
+[
+  {
+    id: "en-US-AriaNeural",
+    label: "Aria",
+    description: "Warm emotional cinematic female narrator"
+  },
+  {
+    id: "en-US-GuyNeural",
+    label: "Guy",
+    description: "Deep calm male narrator"
+  },
+  {
+    id: "en-US-JennyNeural",
+    label: "Jenny",
+    description: "Soft visual novel style female voice"
+  },
+  {
+    id: "en-US-DavisNeural",
+    label: "Davis",
+    description: "Relaxed conversational male narrator"
+  },
+  {
+    id: "en-GB-RyanNeural",
+    label: "Ryan",
+    description: "British dramatic audiobook narrator"
+  },
+  {
+    id: "en-GB-SoniaNeural",
+    label: "Sonia",
+    description: "Elegant immersive British female narrator"
+  }
+]
+```
+
+=========================================================
+IMPLEMENT /api/tts/speak
+========================
+
+POST /api/tts/speak
+
+Accept:
+
+```json id="g8y2lm"
+{
+  "text": "string",
+  "voice": "en-US-AriaNeural"
+}
+```
+
+Return:
+
+```json id="r4v9ke"
+{
+  "audioBase64": "..."
+}
+```
+
+=========================================================
+IMPORTANT TTS IMPLEMENTATION
+============================
+
+Use edge-tts generation similar to this logic:
+
+```python id="t7f1dp"
+import edge_tts
+import asyncio
+import tempfile
+
+temp_path = tempfile.mktemp(".mp3")
+
+async def generate_voice():
+
+    communicate = edge_tts.Communicate(
+        text=text,
+        voice=voice
+    )
+
+    await communicate.save(temp_path)
+
+asyncio.run(generate_voice())
+```
+
+Backend should:
+
+* generate temporary MP3
+* convert MP3 to base64
+* return base64 audio
+* cleanup temp files safely
+
+=========================================================
+IMPLEMENT /api/tts/preview
+==========================
+
+POST /api/tts/preview
+
+Accept:
+
+```json id="u5m8fj"
+{
+  "voice": "en-US-AriaNeural"
+}
+```
+
+Return:
+
+```json id="h9x3pr"
+{
+  "audioBase64": "..."
+}
+```
+
+=========================================================
+IMPORTANT
+=========
+
+Preview voices MUST fully work.
+
+The preview system is REQUIRED.
+
+=========================================================
+PREVIEW TEXTS
+=============
+
+Aria:
+"Hi, I’ll be your companion narrator throughout your story."
+
+Guy:
+"Your journey begins now. I’ll guide you through Eden Novel."
+
+Jenny:
+"Welcome back. Let’s continue your adventure together."
+
+Davis:
+"I’ll stay beside you as the story unfolds."
+
+Ryan:
+"The next chapter of your journey begins now."
+
+Sonia:
+"Welcome back, dreamer. Let us continue the story together."
+
+=========================================================
+IMPORTANT PREVIEW RULES
+=======================
+
+Preview playback must:
+
+* bypass narrator queue
+* interrupt previous preview
+* never enter narrator history
+* never affect active narration queue
+* cache preview audio after first generation
+* play INSIDE the app
+* NOT open external players
+
+=========================================================
+FRONTEND PLAYBACK
+=================
+
+Frontend playback must use:
+
+```ts id="j3q6ys"
+const audio = new Audio(audioUrl);
+
+await audio.play();
+```
+
+OR:
+
+```ts id="f6z2wr"
+URL.createObjectURL(blob)
+```
+
+=========================================================
+IMPORTANT
+=========
+
+Playback must work for:
+
+* Web
+* APK
+* EXE
+* future iOS
+
+=========================================================
+KEEP EXISTING FEATURES
+======================
+
+Keep:
+
+* narrator queue
+* narrator autoplay
+* narrator-only mode
+* all-dialogue mode
+* staggered playback
+* already-read tracking
+* cinematic timing
+* playback synchronization
+* mobile compatibility
+
+=========================================================
+REMOVE ONLY
+===========
+
+Remove ONLY:
+
+* browser speech synthesis
+* speechSynthesis fallback
+* Web Speech API
+
+DO NOT remove:
+
+* narrator queue architecture
+* narrator settings
+* narrator playback systems
+* narrator preview systems
+
+=========================================================
+IMPORTANT
+=========
+
+Changing story provider/model must NOT affect narrator voice system.
+
+Narrator remains completely independent.
+
+=========================================================
+DO NOT BREAK
+============
+
+* StoryContext
+* provider systems
+* world state systems
+* inventory systems
+* chapter systems
+* Ask Eden
+* Firebase auth
+* Mongo sync
+* orchestration systems
+* pilot mode
+* progression systems
+
+Make targeted narrator backend fixes only.
+
+Run full typecheck after completion.
